@@ -1,11 +1,13 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 .venv/
 venv/
 
-# Jupyter
+# Jupyter и CatBoost
 .ipynb_checkpoints/
+catboost_info/
 
 # IDE
 .idea/
@@ -14,3 +16,15 @@ venv/
 # OS
 Thumbs.db
 .DS_Store
+
+# Локальные документы, материалы защиты и временные выгрузки
+/docs/
+/tmp/
+/AGENTS.md
+/presentation_materials.ipynb
+
+# Учебный архив и прежние промежуточные файлы
+/HW/
+/data/data_clean.parquet
+/data/teachers_clean.parquet
+/data/processed_pedagog_data.csv
