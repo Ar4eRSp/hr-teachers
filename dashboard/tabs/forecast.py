@@ -6,6 +6,29 @@ import data
 from tabs import Selection
 
 
+def _explanations(sel, n):
+    shap = data.SHAP
+    means = shap.group_mean(sel.unit) if shap is not None else None
+    if means is None:
+        return [cm.note('Объяснение SHAP для этой группы недоступно. Прогноз показан без объяснения.')]
+
+    importance = shap.importance.rename_axis('feature').reset_index(name='mean_abs_shap')
+    signed = means.rename_axis('factor').reset_index(name='contribution')
+    all_rows = f'Весь срез {shap.year} без фильтров · {cm.fmt(len(shap.contributions), 0)} чел. · '
+    group = f'{sel.unit_name} · {cm.fmt(n, 0)} чел. после отбора · '
+    return [
+        cm.grid(
+            (6, cm.graph(ch.fig_shap_importance(importance, scope=all_rows), gid='shap-global')),
+            (6, cm.graph(ch.fig_shap_explanation(signed, scope=group), gid='shap-group')),
+        ),
+        cm.note(f'{shap.version}. SHAP объясняет прогноз модели. Важность показывает среднюю силу '
+                'вклада без учёта знака. В группе плюс повышает оценку риска относительно базы модели, '
+                'минус понижает. Противоположные вклады могут компенсироваться. '
+                'Шкала SHAP — логарифм шансов ухода. Вклады нельзя читать как процентные пункты. '
+                'Высокая важность признака не доказывает, что он был причиной ухода.'),
+    ]
+
+
 def render(sel: Selection):
     part = sel.unit
     risk = mt.risk_kpis(part)
@@ -35,6 +58,7 @@ def render(sel: Selection):
     ]
     if sel.levels:
         return head + [
+            *_explanations(sel, risk['predicted_n']),
             cm.selected_groups(sel, 'district', 'Доля выбранных уровней по округам'),
             cm.selected_groups(sel, 'school_num', 'Доля выбранных уровней по школам'),
             cm.selected_groups(sel, 'speciality', 'Доля выбранных уровней по направлениям'),
@@ -57,5 +81,6 @@ def render(sel: Selection):
             (6, cm.graph(ch.fig_risk_by_school(sel))),
             (6, cm.graph(ch.fig_forecast_by_subject(sel))),
         ),
+        *_explanations(sel, risk['predicted_n']),
         *groups,
     ]

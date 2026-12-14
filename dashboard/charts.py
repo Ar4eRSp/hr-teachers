@@ -468,18 +468,42 @@ def fig_forecast_by_subject(df, year=None, school_num=None, top_n=12) -> go.Figu
                          f'По среднему риску · до {top_n} направлений от {MIN_GROUP} человек с прогнозом')
 
 
-def fig_shap_importance(shap_df: pd.DataFrame | None, top_n: int = 12) -> go.Figure:
+FEATURE_LABELS = {
+    'age': 'Возраст',
+    'experience_age_pedagogic_clean': 'Педагогический стаж',
+    'experience_age_other_clean': 'Прочий стаж',
+    'n_subjects': 'Число предметов',
+    'n_parallels': 'Число параллелей',
+    'min_parallel': 'Младшая параллель',
+    'max_parallel': 'Старшая параллель',
+    'sex': 'Пол',
+    'class_manager': 'Классное руководство',
+    'edu_higher': 'Высшее образование',
+    'edu_pedagogical': 'Высшее пед. образование',
+    'pk_recent': 'ПК/ДПО за три года',
+    'pk_this_year': 'Запись об обучении за год',
+    'retraining': 'Профпереподготовка',
+    'main_position_cat': 'Группа должностей',
+    'academic_degree_cat': 'Учёная степень',
+    'category_qual_cat': 'Квалификационная категория',
+    'district': 'Округ',
+}
+
+
+def fig_shap_importance(shap_df: pd.DataFrame | None, top_n=8, scope='') -> go.Figure:
+    title = 'Какие признаки важны для модели'
     if shap_df is None or shap_df.empty:
-        return _empty_fig('Что сильнее всего влияет на прогноз',
-                          'Нет shap_summary.csv (feature, mean_abs_shap)')
-    d = shap_df.sort_values('mean_abs_shap', ascending=False).head(top_n)
-    fig = go.Figure(go.Bar(y=d['feature'], x=d['mean_abs_shap'].round(3), orientation='h',
+        return _empty_fig(title, 'Глобальная важность SHAP недоступна')
+    d = shap_df.nlargest(top_n, 'mean_abs_shap')
+    fig = go.Figure(go.Bar(y=d['feature'].replace(FEATURE_LABELS), x=d['mean_abs_shap'], orientation='h',
                            marker=dict(color=BLUE_MAIN, cornerradius=3),
-                           text=d['mean_abs_shap'].round(2), textposition='outside',
-                           outsidetextfont=dict(color=INK),
-                           hovertemplate='%{y}: %{x:.3f}<extra></extra>'))
-    return _style(fig, 'Что сильнее всего влияет на прогноз',
-                  'Средний вклад признака по модулю, |SHAP|', horizontal=True)
+                           text=[f'{v:.3f}'.replace('.', ',') for v in d['mean_abs_shap']],
+                           textposition='outside', cliponaxis=False, outsidetextfont=dict(color=INK),
+                           hovertemplate='%{y}<br>Среднее |SHAP| · %{text}'
+                                         '<br>Длина показывает силу вклада без знака<extra></extra>'))
+    fig.update_xaxes(range=[0, d['mean_abs_shap'].max() * 1.25])
+    fig.update_yaxes(ticklabelstandoff=8)
+    return _style(fig, title, f'{scope}Первые {len(d)} по среднему |SHAP|', horizontal=True)
 
 
 def agg_risk_groups(df, year=None, school_num=None, top_n=8) -> pd.DataFrame:
@@ -505,22 +529,29 @@ def fig_risk_groups_table(groups_df: pd.DataFrame, empty_message=NO_FORECAST) ->
                   'Группы по направлениям · средние оценки')
 
 
-def fig_shap_explanation(contrib_df: pd.DataFrame | None) -> go.Figure:
+def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='') -> go.Figure:
+    title = 'Как признаки меняют оценку риска ухода в группе'
     if contrib_df is None or contrib_df.empty:
-        return _empty_fig('Почему такой прогноз',
-                          'Нет shap_explanation.csv (factor, value, contribution)')
-    d = contrib_df.sort_values('contribution')
+        return _empty_fig(title, 'Объяснение SHAP для группы недоступно')
+    pos = contrib_df[contrib_df['contribution'] > 0].nlargest(4, 'contribution')
+    neg = contrib_df[contrib_df['contribution'] < 0].nsmallest(4, 'contribution')
+    d = pd.concat([pos, neg])
+    if d.empty:
+        return _empty_fig(title, 'Средние вклады всех признаков равны нулю')
     colors = [ORANGE if c > 0 else BLUE_MAIN for c in d['contribution']]
+    labels = [f'{c:+.3f}' if abs(c) >= 0.001 else f'{c:+.2g}' for c in d['contribution']]
     fig = go.Figure(go.Bar(
-        y=[f'{f} = {v}' for f, v in zip(d['factor'], d['value'])],
-        x=d['contribution'].round(3), orientation='h',
+        y=d['factor'].replace(FEATURE_LABELS), x=d['contribution'], orientation='h',
         marker=dict(color=colors, cornerradius=3),
-        text=[f'{c:+.2f}' for c in d['contribution']], textposition='outside',
+        text=[s.replace('.', ',') for s in labels], textposition='outside',
         cliponaxis=False, outsidetextfont=dict(color=INK),
-        hovertemplate='%{y}: %{x:+.3f}<extra></extra>'))
+        customdata=['Повышает оценку риска' if c > 0 else 'Снижает оценку риска'
+                    for c in d['contribution']],
+        hovertemplate='%{y}<br>Среднее SHAP · %{text}<br>%{customdata}<extra></extra>'))
+    limit = d['contribution'].abs().max() * 1.65
+    fig.update_xaxes(range=[-limit, limit])
     fig.add_vline(x=0, line_width=1, line_color=INK)
-    return _style(fig, 'Почему такой прогноз',
-                  'Вклад в риск: влево — снижает, вправо — повышает', horizontal=True)
+    return _style(fig, title, f'{scope}Среднее SHAP со знаком · до 4 в каждую сторону', horizontal=True)
 
 
 def fig_district_load(part):

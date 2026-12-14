@@ -6,6 +6,8 @@ import logging
 import numpy as np
 import pandas as pd
 
+from explanations import explain_forecast
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / 'data'
 MODEL_DIR = ROOT / 'models'
@@ -39,13 +41,13 @@ def _validate_model(model, meta):
         raise ValueError('Категориальные признаки не совпадают с моделью')
 
 
-def load_predictions(df, model_dir=MODEL_DIR):
+def _load_forecast(df, model_dir, *, explain):
     """При любой ошибке модели оставляем аналитику доступной без прогноза."""
     result = df.assign(prob_leave=np.nan)
     model_path = Path(model_dir) / 'catboost_churn.cbm'
     metadata_path = Path(model_dir) / 'metadata.json'
     if not model_path.is_file() or not metadata_path.is_file():
-        return result, 'Прогноз недоступен: не найден файл модели или её описания.'
+        return result, 'Прогноз недоступен: не найден файл модели или её описания.', None
     try:
         from catboost import CatBoostClassifier
 
@@ -56,7 +58,7 @@ def load_predictions(df, model_dir=MODEL_DIR):
             raise ValueError('Нужен уникальный ключ id, year')
         mask = df['year'].eq(meta['forecast_year'])
         if not mask.any():
-            return result, 'Прогноз недоступен: в витрине нет года применения модели.'
+            return result, 'Прогноз недоступен: в витрине нет года применения модели.', None
         if 'target' in df and df.loc[mask, 'target'].notna().any():
             raise ValueError('Для года применения уже известны исходы')
         X = df.loc[mask, meta['features']]
@@ -67,14 +69,27 @@ def load_predictions(df, model_dir=MODEL_DIR):
                 or (proba < 0).any() or (proba > 1).any()
                 or not np.allclose(proba.sum(axis=1), 1, atol=1e-7)):
             raise ValueError('Некорректные вероятности модели')
-        result.loc[mask, 'prob_leave'] = proba[:, meta['classes'].index(1)]
-        return result, None
+        result.loc[mask, 'prob_leave'] = proba[:, meta['classes'].index(meta['positive_class'])]
     except Exception:
         logging.getLogger(__name__).exception('Не удалось загрузить или применить бинарную модель')
-        return result, 'Прогноз недоступен: модель не удалось применить к текущим данным.'
+        return result, 'Прогноз недоступен: модель не удалось применить к текущим данным.', None
+
+    explanations = None
+    if explain:
+        try:
+            explanations = explain_forecast(model, meta, result.loc[mask])
+        except Exception:
+            logging.getLogger(__name__).exception('Не удалось объяснить прогноз с помощью SHAP')
+    return result, None, explanations
 
 
-DF, MODEL_STATUS = load_predictions(load_data())
+def load_predictions(df, model_dir=MODEL_DIR):
+    """Сверка вероятностей без расчёта объяснений."""
+    result, status, _ = _load_forecast(df, model_dir, explain=False)
+    return result, status
+
+
+DF, MODEL_STATUS, SHAP = _load_forecast(load_data(), MODEL_DIR, explain=True)
 YEARS = sorted(int(y) for y in DF['year'].unique())
 SCHOOL_INFO = (DF[['school_num', 'district', 'school_staff_complete']]
                .drop_duplicates('school_num').sort_values('school_num'))
