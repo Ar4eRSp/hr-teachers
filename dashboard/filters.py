@@ -1,11 +1,9 @@
 """Фильтры: верхняя панель (год, округ, школа), боковые доп. фильтры и их применение к данным."""
-from __future__ import annotations
-
 import pandas as pd
 from dash import html, dcc
 
-from charts import subject_label
-from data import DF, YEARS, DISTRICTS, POSITIONS, SUBJECTS
+from data import DF, YEARS, DISTRICTS, POSITIONS, SCHOOL_INFO, SUBJECTS
+from metrics import CAT_LABELS, subject_label
 
 ROLES = {
     'city': 'Городской уровень',
@@ -15,8 +13,6 @@ ROLES = {
 
 AGE_RANGE = (int(DF['age'].min()), int(DF['age'].max()))
 EXP_RANGE = (0, int(DF['experience_age_pedagogic_clean'].max()))
-CATEGORIES = {'высшая': 'Высшая', 'первая': 'Первая', 'вторая': 'Вторая',
-              'не_найдено': 'Без категории'}
 
 ALL = 'all'
 YES_NO = [{'label': 'Все', 'value': ALL}, {'label': 'Да', 'value': 1}, {'label': 'Нет', 'value': 0}]
@@ -39,9 +35,13 @@ EXTRA_DEFAULTS = {
 }
 EXTRA_IDS = list(EXTRA_DEFAULTS)
 
-# фильтр "да/нет" → колонка данных
+MULTI_COLUMNS = {
+    'f-position': 'main_position_cat',
+    'f-subject': 'speciality',
+    'f-category': 'category_qual_cat',
+}
 BINARY_COLUMNS = {
-    'f-degree': None,           # учёная степень - отдельная логика
+    'f-sex': 'sex',
     'f-edu-ped': 'edu_pedagogical',
     'f-edu-match': 'edu_speciality_match',
     'f-pk': 'pk_recent',
@@ -51,33 +51,24 @@ BINARY_COLUMNS = {
 
 
 def apply_filters(df: pd.DataFrame, values: dict, school: int | None = None) -> pd.DataFrame:
-    """Применяет доп. фильтры ко всем годам и всему городу.
-
-    Сравнение "школа vs Москва" остаётся честным: фильтр "Математика" сужает и школу, и город.
-    Выбранную школу не отсекает фильтр "только полный штат".
-    """
-    v = {**EXTRA_DEFAULTS, **{k: x for k, x in values.items() if x is not None}}
-    m = pd.Series(True, index=df.index)
-    if v['f-position']:
-        m &= df['main_position_cat'].isin(v['f-position'])
-    if v['f-subject']:
-        m &= df['speciality'].isin(v['f-subject'])
-    if v['f-sex'] != ALL:
-        m &= df['sex'] == int(v['f-sex'])
-    m &= df['age'].between(*v['f-age'])
-    if list(v['f-exp']) != list(EXP_RANGE):
-        m &= df['experience_age_pedagogic_clean'].between(*v['f-exp'])
-    if v['f-category']:
-        m &= df['category_qual_cat'].isin(v['f-category'])
-    if v['f-degree'] != ALL:
-        has = df['academic_degree_cat'] != 'не_найдено'
-        m &= has if int(v['f-degree']) else ~has
-    for fid, col in BINARY_COLUMNS.items():
-        if col and v[fid] != ALL:
-            m &= df[col] == int(v[fid])
-    if 'complete' in v['f-staff']:
-        m &= (df['school_staff_complete'] == 1) | (df['school_num'] == school)
-    return df[m]
+    """Все условия действуют и на город сравнения. Полнота не исключает выбранную школу."""
+    selected = EXTRA_DEFAULTS | {key: value for key, value in values.items() if value is not None}
+    mask = df['age'].between(*selected['f-age'])
+    for fid, column in MULTI_COLUMNS.items():
+        if selected[fid]:
+            mask &= df[column].isin(selected[fid])
+    for fid, column in BINARY_COLUMNS.items():
+        if selected[fid] != ALL:
+            mask &= df[column] == int(selected[fid])
+    if selected['f-degree'] != ALL:
+        has_degree = df['academic_degree_cat'] != 'не_найдено'
+        mask &= has_degree == int(selected['f-degree'])
+    # При полном диапазоне стаж может быть неизвестен.
+    if tuple(selected['f-exp']) != EXP_RANGE:
+        mask &= df['experience_age_pedagogic_clean'].between(*selected['f-exp'])
+    if 'complete' in selected['f-staff']:
+        mask &= (df['school_staff_complete'] == 1) | (df['school_num'] == school)
+    return df[mask]
 
 
 def active_count(values: dict) -> int:
@@ -86,24 +77,30 @@ def active_count(values: dict) -> int:
 
 
 def school_options(district: str | None) -> list[dict]:
-    part = DF if not district else DF[DF['district'] == district]
-    by_school = part.drop_duplicates('school_num').sort_values('school_num')
-    return [{'label': f'Школа № {s}' + ('' if c else ' · неполные данные'), 'value': int(s)}
-            for s, c in zip(by_school['school_num'], by_school['school_staff_complete'])]
+    schools = SCHOOL_INFO
+    if district:
+        schools = schools[schools['district'] == district]
+    return [{'label': f'Школа № {number}' + ('' if complete else ' · неполные данные'),
+             'value': int(number)}
+            for number, complete in zip(schools['school_num'], schools['school_staff_complete'])]
 
 
-# ---------------------------------------------------------------------------
-# Разметка
-# ---------------------------------------------------------------------------
-def _labelled(values):
-    return [{'label': subject_label(v), 'value': v} for v in values]
+def _multi(fid, values):
+    options = [{'label': subject_label(value), 'value': value} for value in values]
+    return dcc.Dropdown(id=fid, options=options, value=EXTRA_DEFAULTS[fid], multi=True, placeholder='Все')
+
+
+def _slider(fid):
+    low, high = EXTRA_DEFAULTS[fid]
+    return dcc.RangeSlider(id=fid, min=low, max=high, step=1, value=[low, high],
+                           marks=None, tooltip={'placement': 'bottom', 'always_visible': False})
 
 
 def _field(label, control):
     return html.Div([html.Label(label, className='field-label'), control], className='field')
 
 
-def _radio(fid, options):
+def _radio(fid, options=YES_NO):
     return dcc.RadioItems(id=fid, options=options, value=EXTRA_DEFAULTS[fid],
                           className='segmented', inline=True)
 
@@ -134,39 +131,31 @@ def sidebar():
         html.Div([html.Span('Дополнительные фильтры'),
                   html.Span(id='filters-badge', className='badge')], className='sidebar-title'),
         _group('Должность и предмет', [
-            _field('Основная должность', dcc.Dropdown(
-                id='f-position', options=_labelled(POSITIONS), value=[], multi=True,
-                placeholder='Все')),
-            _field('Предмет', dcc.Dropdown(
-                id='f-subject', options=_labelled(SUBJECTS), value=[], multi=True,
-                placeholder='Все')),
+            _field('Основная должность', _multi('f-position', POSITIONS)),
+            _field('Предмет', _multi('f-subject', SUBJECTS)),
         ], open_=True),
         _group('Демография', [
             _field('Пол', _radio('f-sex', [{'label': 'Все', 'value': ALL},
                                            {'label': 'Ж', 'value': 0}, {'label': 'М', 'value': 1}])),
-            _field('Возраст', dcc.RangeSlider(
-                id='f-age', min=AGE_RANGE[0], max=AGE_RANGE[1], step=1, value=list(AGE_RANGE),
-                marks=None, tooltip={'placement': 'bottom', 'always_visible': False})),
+            _field('Возраст', _slider('f-age')),
         ], open_=True),
         _group('Опыт и квалификация', [
-            _field('Педагогический стаж, лет', dcc.RangeSlider(
-                id='f-exp', min=EXP_RANGE[0], max=EXP_RANGE[1], step=1, value=list(EXP_RANGE),
-                marks=None, tooltip={'placement': 'bottom', 'always_visible': False})),
+            _field('Педагогический стаж, лет', _slider('f-exp')),
             _field('Квалификационная категория', dcc.Dropdown(
-                id='f-category', options=[{'label': v, 'value': k} for k, v in CATEGORIES.items()],
-                value=[], multi=True, placeholder='Все')),
-            _field('Учёная степень', _radio('f-degree', YES_NO)),
+                id='f-category', options=[{'label': v, 'value': k} for k, v in CAT_LABELS.items()],
+                value=EXTRA_DEFAULTS['f-category'], multi=True, placeholder='Все')),
+            _field('Учёная степень', _radio('f-degree')),
         ]),
         _group('Образование', [
-            _field('Высшее педагогическое', _radio('f-edu-ped', YES_NO)),
-            _field('Специализация = предмет', _radio('f-edu-match', YES_NO)),
+            _field('Высшее педагогическое', _radio('f-edu-ped')),
+            _field('Специализация = предмет', _radio('f-edu-match')),
         ]),
         _group('Профразвитие', [
-            _field('ПК за последние 3 года', _radio('f-pk', YES_NO)),
-            _field('Профпереподготовка', _radio('f-pp', YES_NO)),
+            _field('ПК за последние 3 года', _radio('f-pk')),
+            _field('Профпереподготовка', _radio('f-pp')),
         ]),
         _group('Нагрузка и роли', [
-            _field('Классное руководство', _radio('f-class', YES_NO)),
+            _field('Классное руководство', _radio('f-class')),
         ]),
         _group('Качество данных', [
             dcc.Checklist(id='f-staff', value=EXTRA_DEFAULTS['f-staff'], className='check',

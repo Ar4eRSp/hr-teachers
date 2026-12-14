@@ -1,6 +1,4 @@
 """Бинарный прогноз отсутствия педагога в следующем срезе системы."""
-from dash import html
-
 import charts as ch
 import components as cm
 import metrics as mt
@@ -20,12 +18,12 @@ def render(sel: Selection):
     if 0 < len(part) < mt.MIN_GROUP:
         head.append(cm.note(f'В выборке {len(part)} человек: оценки малой группы нестабильны. '
                             f'Рейтинги показывают только группы от {mt.MIN_GROUP} человек.'))
-    if not risk:
+    if part.empty:
+        head.append(cm.note('Нет педагогов для выбранных фильтров'))
+    elif not risk:
         head.append(cm.note(data.MODEL_STATUS or 'Для выбранного года и группы прогноз не рассчитан.'))
-    district = sel.district
-    if sel.school is not None and not sel.unit.empty:
-        district = sel.unit['district'].iloc[0]
-    groups = ch.agg_risk_groups(part, sel.year)
+    groups = ch.agg_risk_groups(sel)
+    empty_message = ch.NO_GROUPS if risk else ch.NO_FORECAST
     return head + [
         cm.kpi_row([
             cm.kpi('Ср. оценка присутствия в системе', cm.fmt(risk.get('prob_remain'), 1, '%')),
@@ -33,15 +31,12 @@ def render(sel: Selection):
             cm.kpi('Высокий риск ухода', cm.fmt(risk.get('risk_high_n'), 0),
                    f'{cm.fmt(risk.get("risk_high"), 1, "%")} педагогов' if risk else None,
                    accent='orange'),
-            cm.kpi('С прогнозом', cm.fmt(risk.get('predicted_n', 0), 0),
-                   f'из {len(part):,} педагогов'.replace(',', ' ')),
+            cm.kpi('С прогнозом', cm.fmt(risk.get('predicted_n'), 0),
+                   f'из {cm.fmt(len(part), 0)} педагогов' if not part.empty else None),
         ]),
-        html.Div([
-            html.Div(cm.graph(ch.fig_risk_by_school(sel.df, sel.year, district)), className='span-6'),
-            html.Div(cm.graph(ch.fig_forecast_by_subject(part, sel.year)),
-                     className='span-6'),
-        ], className='grid'),
-        html.Div([
-            html.Div(cm.graph(ch.fig_risk_groups_table(groups)), className='span-12'),
-        ], className='grid'),
+        cm.grid(
+            (6, cm.graph(ch.fig_risk_by_school(sel))),
+            (6, cm.graph(ch.fig_forecast_by_subject(sel))),
+        ),
+        cm.grid((12, cm.graph(ch.fig_risk_groups_table(groups, empty_message)))),
     ]

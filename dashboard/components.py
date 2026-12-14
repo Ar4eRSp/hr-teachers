@@ -1,8 +1,4 @@
 """Переиспользуемые элементы разметки: карточки, KPI, плитки округов, таблица."""
-from __future__ import annotations
-
-import math
-
 import pandas as pd
 from dash import html, dcc, dash_table
 
@@ -10,12 +6,12 @@ import charts as ch
 import metrics as mt
 
 TILE_COLORS = ['#dfe8f2', '#a9c1df', '#f0b98d', '#b5490f']
-TILE_TEXT   = [ch.INK, ch.INK, ch.INK, 'white']
+TILE_TEXT = [ch.INK, ch.INK, ch.INK, 'white']
 TILE_LEGEND = ['ниже на 1,5+ п.п.', 'немного ниже', 'выше среднего', 'выше на 2,5+ п.п.']
 
 
 def fmt(v, digits=1, suffix='') -> str:
-    if v is None or (isinstance(v, float) and math.isnan(v)):
+    if pd.isna(v):
         return '—'
     s = f'{v:,.{digits}f}'.replace(',', ' ').replace('.', ',')
     return s + suffix
@@ -34,23 +30,31 @@ def _legend(fig):
     return html.Div(items, className='legend') if items else None
 
 
+def grid(*cells):
+    """Строка сетки. Каждая пара задаёт ширину в колонках из 12 и содержимое."""
+    return html.Div([html.Div(child, className=f'span-{width}') for width, child in cells],
+                    className='grid')
+
+
 def graph(fig, height=360, gid=None):
-    """Карточка с графиком: заголовок, подзаголовок и легенда - в HTML, не в Plotly."""
-    props = {'id': gid} if gid else {}
+    """Высота карточки включает HTML-заголовок, подзаголовок и легенду."""
     meta = fig.layout.meta or {}
     header = []
     if meta.get('title'):
-        header = [html.Div(meta['title'], className='card-title')]
-        if meta.get('subtitle'):
-            header.append(html.Div(meta['subtitle'], className='card-sub'))
-        legend = _legend(fig) if meta.get('legend') else None
-        if legend:
-            header.append(legend)
+        header.append(html.Div(meta['title'], className='card-title'))
+        height -= 24
         fig.update_layout(title=None, showlegend=False, margin=dict(t=8))
-        height -= (44 if meta.get('subtitle') else 24) + (24 if legend else 0)
-    return html.Div(header + [dcc.Graph(figure=fig, config={'displayModeBar': False},
-                                        responsive=True, style={'height': f'{height}px'},
-                                        **props)], className='card')
+    if meta.get('subtitle'):
+        header.append(html.Div(meta['subtitle'], className='card-sub'))
+        height -= 20
+    legend = _legend(fig) if meta.get('legend') else None
+    if legend:
+        header.append(legend)
+        height -= 24
+    props = {'id': gid} if gid else {}
+    plot = dcc.Graph(figure=fig, config={'displayModeBar': False},
+                     responsive=True, style={'height': f'{height}px'}, **props)
+    return html.Div([*header, plot], className='card')
 
 
 def kpi(title, value, sub=None, accent=None, compare=None):
@@ -61,8 +65,8 @@ def kpi(title, value, sub=None, accent=None, compare=None):
         body.append(html.Div(sub, className='kpi-sub'))
     children = [html.Div(body, className='kpi-main')]
     if compare:
-        children.append(html.Div([html.Div([html.Span(l + ' '), html.B(v)])
-                                  for l, v in compare], className='kpi-compare'))
+        children.append(html.Div([html.Div([html.Span(label + ' '), html.B(value)])
+                                  for label, value in compare], className='kpi-compare'))
     return html.Div(children, className='card kpi' + (' kpi-wide' if compare else ''))
 
 
@@ -77,6 +81,8 @@ def note(text):
 
 def district_tiles(df: pd.DataFrame, year: int, selected: str | None):
     table, city, name = mt.district_tiles(df, year)
+    if table.empty:
+        return note('Нет данных для сравнения округов')
     tiles = []
     for r in table.itertuples():
         lvl = mt.tile_level(r.delta)

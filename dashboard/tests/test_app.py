@@ -154,6 +154,31 @@ def test_empty_csv_still_has_headers():
     assert {'snapshot_year', 'mobility_year', 'teachers'} <= set(table.columns)
 
 
+def test_missing_history_differs_from_observed_zero():
+    current = DF.head(5).assign(school_num=1, district='округ', speciality='математики', year=2024)
+    history = current.assign(year=2023, movement_type='остался')
+    unknown = history.assign(movement_type=None)
+    assert mt.subject_table(current, history).loc[0, 'Перешли / ушли'] == '0 / 0'
+    assert mt.subject_table(current, unknown).loc[0, 'Перешли / ушли'] == 'Нет данных'
+    row = mt.school_summary(current, unknown, 2024, 2023).iloc[0]
+    assert row['mobility_teachers'] == 0
+    assert pd.isna(row['moved_pct']) and pd.isna(row['left_pct'])
+
+
+def test_mobility_year_skips_gaps_and_future_outcomes():
+    history = pd.DataFrame({'year': [2022, 2023, 2024], 'movement_type': ['остался', None, mt.LEFT]})
+    assert mt.mobility_year(history, 2023) == 2022
+    assert mt.mobility_year(history.iloc[1:], 2023) == 2023
+
+
+def test_missing_school_keeps_district_comparison_separate():
+    selected = A.Selection(DF, YEAR, DISTRICT, -1, 'director')
+    assert selected.unit.empty and selected.mobility.unit.empty
+    assert not selected.district_rows.empty
+    assert selected.district_rows['district'].eq(DISTRICT).all()
+    assert selected.subject_risk.empty
+
+
 def test_csv_does_not_restore_small_current_groups_from_history():
     current = DF.head(4).assign(school_num=1, district='округ', year=2024)
     history = DF.head(6).assign(school_num=1, district='округ', year=2023, movement_type='остался')

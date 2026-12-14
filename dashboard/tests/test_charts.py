@@ -136,3 +136,31 @@ def test_shap_charts_with_input():
     expl = pd.DataFrame({'factor': ['стаж', 'возраст'], 'value': [4, 29],
                          'contribution': [0.09, -0.05]})
     assert _has_data(ch.fig_shap_explanation(expl))
+
+
+def test_unknown_education_metric_is_not_printed_as_nan_or_zero():
+    part = DF.head(5).assign(year=YEAR, edu_speciality_match=np.nan)
+    bar = ch.fig_education_profdev(part, YEAR).data[0]
+    assert bar.x[1] is None and bar.text[1] == 'н/д'
+    assert 'н/д' in bar.y[1]
+
+
+def test_missing_subject_does_not_imply_unknown_outcome():
+    part = DF.head(5).assign(year=2023, movement_type='остался', speciality='не указано')
+    fig = ch.fig_mobility_heatmap(part, 2023)
+    assert _is_stub(fig) and 'предмет' in fig.layout.annotations[0].text
+
+
+def test_mobility_uses_only_known_outcomes():
+    part = DF.head(6).assign(year=2023, school_num=1,
+                             movement_type=[ch.MOVE_ORDER[0], None] + ['остался'] * 4)
+    assert ch.fig_schools_outflow(part, 2023, None).data[0].x[0] == 20
+    assert ch.fig_dynamics_years(part).data[0].y[0] == 20
+
+
+def test_forecast_missing_and_small_groups_have_different_messages():
+    part = DF.head(4).assign(year=YEAR, prob_leave=0.1, speciality='математики')
+    small = ch.fig_forecast_by_subject(part, YEAR)
+    missing = ch.fig_forecast_by_subject(part.drop(columns='prob_leave'), YEAR)
+    assert _is_stub(small) and 'групп' in small.layout.annotations[0].text
+    assert _is_stub(missing) and 'Нет прогноза' in missing.layout.annotations[0].text

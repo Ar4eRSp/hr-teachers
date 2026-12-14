@@ -1,9 +1,8 @@
 from dash import Dash, html, dcc, Input, Output, State, ALL, ctx, no_update
 
 import filters as flt
-from charts import subject_label
 import metrics as mt
-from data import DF, DISTRICTS, YEARS
+from data import DF, DISTRICTS, SCHOOL_INFO, YEARS
 from tabs import Selection, overview, staff, mobility, forecast, whatif
 
 TABS = {
@@ -17,7 +16,7 @@ EXTRA_INPUTS = [Input(fid, 'value') for fid in flt.EXTRA_IDS]
 
 # школа по умолчанию для роли "Директор" - самая крупная за последний год
 DEFAULT_SCHOOL = int(DF[DF['year'] == YEARS[-1]]['school_num'].value_counts().index[0])
-SCHOOL_DISTRICT = DF.drop_duplicates('school_num').set_index('school_num')['district'].to_dict()
+SCHOOL_DISTRICT = SCHOOL_INFO.set_index('school_num')['district'].to_dict()
 
 app = Dash(__name__, title='СППР · Кадровая динамика', suppress_callback_exceptions=True)
 
@@ -45,9 +44,7 @@ app.layout = html.Div([
 ], className='app')
 
 
-# ---------------------------------------------------------------------------
 # Округ и школа: роль, ручной выбор, клик по плитке округа, сброс
-# ---------------------------------------------------------------------------
 @app.callback(
     Output('f-district', 'value'), Output('f-district', 'disabled'),
     Output('f-district', 'clearable'),
@@ -57,7 +54,7 @@ app.layout = html.Div([
 )
 def sync_unit(role, district, school, _tiles, _reset):
     trig = ctx.triggered_id
-    if trig == 'btn-reset' or trig == 'f-role':
+    if trig in ('btn-reset', 'f-role'):
         district, school = None, None
     elif isinstance(trig, dict):  # клик по плитке округа
         clicks = {i['id']['index']: i.get('value') for i in ctx.inputs_list[3]}
@@ -81,9 +78,7 @@ def sync_unit(role, district, school, _tiles, _reset):
             school, options, role != 'director')
 
 
-# ---------------------------------------------------------------------------
 # Содержимое вкладки
-# ---------------------------------------------------------------------------
 def _selection(year, district, school, role, extra_values) -> Selection:
     values = dict(zip(flt.EXTRA_IDS, extra_values))
     df = flt.apply_filters(DF, values, school)
@@ -101,9 +96,7 @@ def render(tab, year, district, school, role, *extra):
     return TABS[tab][1].render(sel)
 
 
-# ---------------------------------------------------------------------------
 # Сброс, счётчик фильтров, выгрузка
-# ---------------------------------------------------------------------------
 @app.callback(
     Output('f-year', 'value'), *[Output(fid, 'value') for fid in flt.EXTRA_IDS],
     Input('btn-reset', 'n_clicks'), prevent_initial_call=True,
@@ -118,14 +111,13 @@ def reset_filters(_):
 def show_active(*extra):
     values = dict(zip(flt.EXTRA_IDS, extra))
     chips = []
-    if values['f-subject']:
-        chips.append('Предмет: ' + ', '.join(map(subject_label, values['f-subject'])))
-    if values['f-position']:
-        chips.append('Должность: ' + ', '.join(map(subject_label, values['f-position'])))
-    if values['f-age'] and list(values['f-age']) != flt.EXTRA_DEFAULTS['f-age']:
-        chips.append('Возраст: {}–{}'.format(*values['f-age']))
-    if values['f-exp'] and list(values['f-exp']) != flt.EXTRA_DEFAULTS['f-exp']:
-        chips.append('Стаж: {}–{}'.format(*values['f-exp']))
+    for fid, label in [('f-subject', 'Предмет'), ('f-position', 'Должность')]:
+        if values[fid]:
+            chips.append(label + ': ' + ', '.join(map(mt.subject_label, values[fid])))
+    for fid, label in [('f-age', 'Возраст'), ('f-exp', 'Стаж')]:
+        if values[fid] and list(values[fid]) != flt.EXTRA_DEFAULTS[fid]:
+            low, high = values[fid]
+            chips.append(f'{label}: {low}–{high}')
     n = flt.active_count(values)
     return (str(n) if n else ''), [html.Span(c, className='chip') for c in chips]
 
@@ -138,9 +130,7 @@ def show_active(*extra):
 )
 def export_csv(_, year, district, school, role, *extra):
     sel = _selection(year, district, school, role, extra)
-    my = mt.mobility_year(sel.df, sel.year)
-    table = mt.school_summary(sel.unit, Selection(sel.df, my, district, sel.school, role).unit,
-                              sel.year, my)
+    table = mt.school_summary(sel.unit, sel.mobility.unit, sel.year, sel.mobility.year)
     name = sel.unit_name.replace(' № ', '_').replace(' ', '_')
     return dcc.send_string('\ufeff' + table.to_csv(index=False, sep=';'),
                            f'schools_{name}_{sel.year}.csv')
