@@ -140,3 +140,34 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 /* ползунки Dash 4 — в цвет макета */
 .dash-slider-range { background: var(--blue) !important; }
 .dash-slider-thumb { background: #fff !important; border: 2px solid var(--blue) !important; }
+
+[hidden] { display: none !important; }
+#f-search-field { width: 265px; }
+#f-school-field .dd { width: 260px; }
+.chips { min-width: 180px; }
+.chip { overflow-wrap: anywhere; }
+.span-12 { grid-column: span 12; }
+.grid > div { min-width: 0; }
+.filter-group > summary { list-style-position: inside; }
+.kpi { flex-wrap: wrap; }
+.kpi-compare { white-space: normal; }
+@media (max-width: 1450px) {
+  .header { gap: 12px; padding: 0 14px; }
+  .nav-tab { padding: 18px 10px !important; }
+  .kpi-row { gap: 10px; }
+  .kpi { padding: 12px; }
+  .kpi-value { font-size: 25px; }
+  .tiles-wrap { flex-wrap: wrap; gap: 12px; }
+}
+@media (max-width: 1150px) {
+  .header { height: auto; flex-wrap: wrap; padding-top: 8px; }
+  .header-right { margin-left: auto; }
+  .nav-tabs { order: 3; }
+  .kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+}
+
+/* Сообщение остаётся на экране при работе с нижними фильтрами. */
+.content-wrap { align-self: stretch; }
+.content:has(> .note:only-child) { position: sticky; top: 0; }
+.segmented label { justify-content: center; }
+.card .legend { position: relative; z-index: 1; }

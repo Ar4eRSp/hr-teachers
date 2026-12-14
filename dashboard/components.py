@@ -79,8 +79,8 @@ def note(text):
     return html.Div(text, className='note')
 
 
-def district_tiles(df: pd.DataFrame, year: int, selected: str | None):
-    table, city, name = mt.district_tiles(df, year)
+def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_year=None):
+    table, city, name = mt.district_tiles(df, year, actual_year)
     if table.empty:
         return note('Нет данных для сравнения округов')
     tiles = []
@@ -91,7 +91,7 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None):
             id={'type': 'district-tile', 'index': r.district}, n_clicks=0,
             className='tile' + (' tile-selected' if r.district == selected else ''),
             style={'background': TILE_COLORS[lvl], 'color': TILE_TEXT[lvl]},
-            title=f'{r.district}: {fmt(r.value, 1, "%")} ({fmt(r.delta, 1, " п.п.")} к Москве)'))
+            title=f'{r.district}: {fmt(r.value, 1, "%")} · N={r.n} ({fmt(r.delta, 1, " п.п.")} к Москве)'))
     legend = html.Div(
         [html.Div('Относительно Москвы', className='legend-title')] +
         [html.Div([html.Span(className='swatch', style={'background': c}), t])
@@ -105,13 +105,14 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None):
     ], className='card')
 
 
-def data_table(df: pd.DataFrame, title, subtitle, tid):
+def data_table(df: pd.DataFrame, title, subtitle, tid, empty='Нет групп от 5 человек для этих условий'):
     return html.Div([
         html.Div(title, className='card-title'),
         html.Div(subtitle, className='card-sub'),
         dash_table.DataTable(
             id=tid, data=df.to_dict('records'),
-            columns=[{'name': c, 'id': c} for c in df.columns],
+            columns=[{'name': c, 'id': c, 'type': 'numeric' if pd.api.types.is_numeric_dtype(df[c])
+                      else 'text'} for c in df.columns],
             sort_action='native', page_size=12,
             style_as_list_view=True,
             style_table={'overflowX': 'auto'},
@@ -122,5 +123,29 @@ def data_table(df: pd.DataFrame, title, subtitle, tid):
                         'backgroundColor': 'transparent', 'color': ch.INK,
                         'border': 'none', 'borderBottom': '1px solid #e6e3de'},
             style_cell_conditional=[{'if': {'column_id': df.columns[0]}, 'textAlign': 'left'}],
-        ) if len(df) else html.Div('Нет данных для выбранных фильтров', className='empty'),
+        ) if len(df) else html.Div(empty, className='empty'),
     ], className='card')
+
+
+def empty_group(part, year):
+    if part.empty:
+        return note(f'Нет наблюдений за {year} год. Измените год, школу или условия отбора.')
+    return note(f'За {year} год в группе меньше {mt.MIN_GROUP} человек. Показатели скрыты.')
+
+
+def selection_note(part, base):
+    return note(f'Отобрано {fmt(len(part), 0)} из {fmt(len(base), 0)} '
+                f'({fmt(100 * len(part) / len(base), 1, "%")}). '
+                'База включает всех с известным исходом или прогнозом при остальных выбранных условиях.')
+
+
+def selected_groups(sel, by, title):
+    part, base = sel.unit, sel.reference.unit
+    names = {'school_num': 'Школа №', 'speciality': 'Направление', 'district': 'Округ'}
+    table = mt.outcome_table(part, base, by)
+    if by == 'speciality':
+        table = table[table[by] != 'не указано'].copy()
+        table[by] = table[by].map(mt.subject_label)
+    return data_table(table.rename(columns=names).round(2), title,
+                      f'{sel.unit_name} · {sel.year} · от {mt.MIN_GROUP} выбранных сотрудников',
+                      'selected-' + by)

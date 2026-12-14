@@ -8,6 +8,12 @@ from tabs import Selection
 def render(sel: Selection):
     actual = sel.mobility
     year = actual.year
+    if sel.statuses:
+        return [
+            cm.selected_groups(sel, 'school_num', 'Доля выбранных исходов по школам'),
+            cm.selected_groups(sel, 'speciality', 'Доля выбранных исходов по направлениям'),
+            cm.note('Снимите отбор по исходам, чтобы увидеть распределение и динамику всех статусов.'),
+        ]
     unit = mt.mobility_kpis(actual.unit)
     if not unit:
         return [cm.note('Нет педагогов с известным исходом для выбранных фильтров')]
@@ -15,10 +21,11 @@ def render(sel: Selection):
     district = actual.comparison_district
     above, total = mt.schools_above_city(sel.df, year, district)
     prev_above, prev_total = mt.schools_above_city(sel.df, year - 1, district)
-    head = []
+    head = [cm.note(f'Факт {year} → {year + 1} · {actual.unit_name} · '
+                    f'{unit["known_n"]} известных исходов. Отток объединяет смену школы и '
+                    'отсутствие в следующем срезе. Причина отсутствия неизвестна.')]
     if year != sel.year:
-        head.append(cm.note(f'Исходы {sel.year} года станут известны после выгрузки '
-                            f'{sel.year + 1} года — показан {year} год.'))
+        head.append(cm.note(f'Исходы {sel.year} года неизвестны. Для отбора по статусу выберите {year} год.'))
     compare = actual.comparison_label
     city = mt.mobility_kpis(actual.city) if compare else {}
     comparison = district or 'по всей Москве'
@@ -42,4 +49,19 @@ def render(sel: Selection):
             (7, cm.graph(ch.fig_schools_outflow(sel.df, year, district), 400)),
         ),
         cm.graph(ch.fig_mobility_heatmap(actual), 380),
+        details(actual.district_rows, 'school_num', 'Школы · ' + (district or 'Москва'), year),
+        details(actual.unit, 'speciality', 'Направления · ' + actual.unit_name, year),
     ]
+
+
+def details(part, by, title, year):
+    table = mt.mobility_table(part, by)
+    if by == 'speciality':
+        table = table[table[by] != 'не указано'].copy()
+        table[by] = table[by].map(mt.subject_label)
+    table = table.rename(columns={'school_num': 'Школа №', 'speciality': 'Направление',
+                                  'n': 'N исходов', 'stayed': 'Остались, %', 'left': 'Ушли, %',
+                                  'moved': 'Перешли, %', 'outflow': 'Отток, %'})
+    return cm.data_table(table.round(2), title,
+                         f'Факт {year} · группы от 5 человек · сортировка по любому столбцу',
+                         'history-' + by)

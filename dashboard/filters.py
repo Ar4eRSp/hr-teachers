@@ -3,27 +3,32 @@ import pandas as pd
 from dash import html, dcc
 
 from data import DF, YEARS, DISTRICTS, POSITIONS, SCHOOL_INFO, SUBJECTS
-from metrics import CAT_LABELS, subject_label
+from metrics import CAT_LABELS, RISK_ORDER, MOVED, LEFT, add_risk, subject_label
 
 ROLES = {
     'city': 'Городской уровень',
     'district': 'Окружной уровень',
     'director': 'Директор школы',
+    'teacher': 'Учитель',
+    'university': 'Представитель вуза',
 }
-
-AGE_RANGE = (int(DF['age'].min()), int(DF['age'].max()))
-EXP_RANGE = (0, int(DF['experience_age_pedagogic_clean'].max()))
 
 ALL = 'all'
 YES_NO = [{'label': 'Все', 'value': ALL}, {'label': 'Да', 'value': 1}, {'label': 'Нет', 'value': 0}]
+
+OUTCOMES = {'остался': 'Остались', MOVED: 'Перешли', LEFT: 'Ушли из системы'}
+RANGES = {
+    'f-age': 'age', 'f-exp': 'experience_age_pedagogic_clean',
+    'f-exp-all': 'experience_age_all_clean', 'f-hours': 'pk_hours_3y',
+    'f-parallels': 'n_parallels', 'f-subjects': 'n_subjects',
+}
 
 # id фильтра → значение по умолчанию (по нему же считаются "активные" фильтры и сброс)
 EXTRA_DEFAULTS = {
     'f-position': [],
     'f-subject': [],
     'f-sex': ALL,
-    'f-age': list(AGE_RANGE),
-    'f-exp': list(EXP_RANGE),
+    **{fid: [int(DF[col].min()), int(DF[col].max())] for fid, col in RANGES.items()},
     'f-category': [],
     'f-degree': ALL,
     'f-edu-ped': ALL,
@@ -32,6 +37,13 @@ EXTRA_DEFAULTS = {
     'f-pp': ALL,
     'f-class': ALL,
     'f-staff': ['complete'],
+    'f-higher': ALL,
+    'f-pk-year': ALL,
+    'f-min-parallel': [],
+    'f-max-parallel': [],
+    'f-status': [],
+    'f-risk': [],
+    'f-search': [],
 }
 EXTRA_IDS = list(EXTRA_DEFAULTS)
 
@@ -39,9 +51,13 @@ MULTI_COLUMNS = {
     'f-position': 'main_position_cat',
     'f-subject': 'speciality',
     'f-category': 'category_qual_cat',
+    'f-min-parallel': 'min_parallel',
+    'f-max-parallel': 'max_parallel',
 }
 BINARY_COLUMNS = {
     'f-sex': 'sex',
+    'f-higher': 'edu_higher',
+    'f-pk-year': 'pk_this_year',
     'f-edu-ped': 'edu_pedagogical',
     'f-edu-match': 'edu_speciality_match',
     'f-pk': 'pk_recent',
@@ -53,40 +69,57 @@ BINARY_COLUMNS = {
 def apply_filters(df: pd.DataFrame, values: dict, school: int | None = None) -> pd.DataFrame:
     """Все условия действуют и на город сравнения. Полнота не исключает выбранную школу."""
     selected = EXTRA_DEFAULTS | {key: value for key, value in values.items() if value is not None}
-    mask = df['age'].between(*selected['f-age'])
+    mask = pd.Series(True, index=df.index)
+    # На полном диапазоне сохраняем строки с неизвестным стажем.
+    for fid, column in RANGES.items():
+        if list(selected[fid]) != EXTRA_DEFAULTS[fid]:
+            mask &= df[column].between(*selected[fid])
     for fid, column in MULTI_COLUMNS.items():
         if selected[fid]:
             mask &= df[column].isin(selected[fid])
     for fid, column in BINARY_COLUMNS.items():
         if selected[fid] != ALL:
-            mask &= df[column] == int(selected[fid])
+            if selected[fid] == 'unknown':
+                mask &= df[column].isna()
+            else:
+                mask &= df[column] == int(selected[fid])
     if selected['f-degree'] != ALL:
         has_degree = df['academic_degree_cat'] != 'не_найдено'
         mask &= has_degree == int(selected['f-degree'])
-    # При полном диапазоне стаж может быть неизвестен.
-    if tuple(selected['f-exp']) != EXP_RANGE:
-        mask &= df['experience_age_pedagogic_clean'].between(*selected['f-exp'])
     if 'complete' in selected['f-staff']:
         mask &= (df['school_staff_complete'] == 1) | (df['school_num'] == school)
-    return df[mask]
+    return filter_outcomes(df[mask], selected['f-status'], selected['f-risk'])
+
+
+def filter_outcomes(df, statuses, levels):
+    if statuses:
+        df = df[df['movement_type'].isin(statuses)]
+    if levels:
+        df = df[add_risk(df)['risk_level'].isin(levels)]
+    return df
 
 
 def active_count(values: dict) -> int:
     return sum(1 for k, d in EXTRA_DEFAULTS.items()
-               if values.get(k) is not None and values.get(k) != d and k != 'f-staff')
+               if values.get(k) is not None and values.get(k) != d)
 
 
-def school_options(district: str | None) -> list[dict]:
+def school_options(district: str | None, year=None) -> list[dict]:
     schools = SCHOOL_INFO
+    if year is not None:
+        complete = (DF.loc[DF['year'] == year, ['school_num', 'school_staff_complete']]
+                    .drop_duplicates('school_num').set_index('school_num')['school_staff_complete'])
+        schools = schools.assign(school_staff_complete=schools['school_num'].map(complete))
     if district:
         schools = schools[schools['district'] == district]
-    return [{'label': f'Школа № {number}' + ('' if complete else ' · неполные данные'),
+    return [{'label': f'Школа № {number}' + (
+                 ' · нет данных' if pd.isna(complete) else '' if complete else ' · неполные данные'),
              'value': int(number)}
             for number, complete in zip(schools['school_num'], schools['school_staff_complete'])]
 
 
 def _multi(fid, values):
-    options = [{'label': subject_label(value), 'value': value} for value in values]
+    options = [{'label': subject_label(str(value)), 'value': value} for value in values]
     return dcc.Dropdown(id=fid, options=options, value=EXTRA_DEFAULTS[fid], multi=True, placeholder='Все')
 
 
@@ -97,7 +130,8 @@ def _slider(fid):
 
 
 def _field(label, control):
-    return html.Div([html.Label(label, className='field-label'), control], className='field')
+    return html.Div([html.Label(label, className='field-label'), control],
+                    className='field', id=control.id + '-field')
 
 
 def _radio(fid, options=YES_NO):
@@ -115,6 +149,7 @@ def top_bar():
                                    clearable=False, className='dd dd-year')),
         _field('Округ', dcc.Dropdown(id='f-district', options=DISTRICTS, value=None,
                                      placeholder='Все округа', className='dd')),
+        _field('Округа для сравнения', _multi('f-search', DISTRICTS)),
         _field('Школа', dcc.Dropdown(id='f-school', options=school_options(None), value=None,
                                      placeholder='Все школы', className='dd')),
         html.Div(id='active-chips', className='chips'),
@@ -130,9 +165,17 @@ def sidebar():
     return html.Aside([
         html.Div([html.Span('Дополнительные фильтры'),
                   html.Span(id='filters-badge', className='badge')], className='sidebar-title'),
-        _group('Должность и предмет', [
+        _group('Должность и направление', [
             _field('Основная должность', _multi('f-position', POSITIONS)),
-            _field('Предмет', _multi('f-subject', SUBJECTS)),
+            _field('Направление деятельности', _multi('f-subject', [*SUBJECTS, 'не указано'])),
+            html.P('В выборке разные должности. Точный перечень предметов недоступен.', className='hint'),
+        ], open_=True),
+        _group(html.Span(id='outcome-title'), [
+            _field('Фактический исход среза', dcc.Dropdown(
+                id='f-status', multi=True, value=[], placeholder='Все исходы',
+                options=[{'value': k, 'label': v} for k, v in OUTCOMES.items()])),
+            _field('Риск ухода из системы', _multi('f-risk', RISK_ORDER)),
+            html.P(id='outcome-hint', className='hint'),
         ], open_=True),
         _group('Демография', [
             _field('Пол', _radio('f-sex', [{'label': 'Все', 'value': ALL},
@@ -141,27 +184,72 @@ def sidebar():
         ], open_=True),
         _group('Опыт и квалификация', [
             _field('Педагогический стаж, лет', _slider('f-exp')),
+            _field('Общий стаж, лет', _slider('f-exp-all')),
             _field('Квалификационная категория', dcc.Dropdown(
                 id='f-category', options=[{'label': v, 'value': k} for k, v in CAT_LABELS.items()],
                 value=EXTRA_DEFAULTS['f-category'], multi=True, placeholder='Все')),
-            _field('Учёная степень', _radio('f-degree')),
+            _field('Есть запись о степени', _radio('f-degree')),
         ]),
         _group('Образование', [
-            _field('Высшее педагогическое', _radio('f-edu-ped')),
-            _field('Специализация = предмет', _radio('f-edu-match')),
+            _field('Запись о высшем образовании', _radio('f-higher')),
+            _field('Высшее педагогическое по записи', _radio('f-edu-ped')),
+            _field('Образование соответствует направлению', _radio(
+                'f-edu-match', YES_NO + [{'label': 'Н/д', 'value': 'unknown'}])),
+            html.P('Совпадение оценено приближённо. Н/д — сравнение невозможно.', className='hint'),
         ]),
         _group('Профразвитие', [
-            _field('ПК за последние 3 года', _radio('f-pk')),
+            _field('Есть запись ПК/ДПО за период', _radio('f-pk')),
+            _field('Запись ПК-ПП в году среза', _radio('f-pk-year')),
+            _field('Часы ПК-ПП за период', _slider('f-hours')),
+            html.P(id='hours-hint', className='hint'),
             _field('Профпереподготовка', _radio('f-pp')),
         ]),
         _group('Нагрузка и роли', [
             _field('Классное руководство', _radio('f-class')),
+            _field('Число предметов', _slider('f-subjects')),
+            _field('Число параллелей', _slider('f-parallels')),
+            _field('Младшая параллель', _multi('f-min-parallel', range(1, 12))),
+            _field('Старшая параллель', _multi('f-max-parallel', range(1, 12))),
+            html.P('Между границами возможны пропуски. Сведений о предпрофессиональных классах нет.',
+                   className='hint'),
         ]),
         _group('Качество данных', [
             dcc.Checklist(id='f-staff', value=EXTRA_DEFAULTS['f-staff'], className='check',
                           options=[{'label': ' Только условно полные выгрузки школ', 'value': 'complete'}]),
             html.P('Полнота оценена по соотношению учеников и педагогов. '
-                   'Выбранная школа сохраняется в сравнении. Все показатели учитывают фильтры.',
+                   'Выбранная школа сохраняется в сравнении. «Нет» у флага обучения означает отсутствие отметки в выгрузке.',
                    className='hint'),
         ]),
     ], className='sidebar')
+
+
+LABELS = {
+    'f-position': 'Должность', 'f-subject': 'Направление', 'f-sex': 'Пол',
+    'f-age': 'Возраст', 'f-exp': 'Пед. стаж', 'f-exp-all': 'Общий стаж',
+    'f-category': 'Категория', 'f-degree': 'Запись о степени',
+    'f-edu-ped': 'Высшее пед.', 'f-edu-match': 'Совпадение', 'f-higher': 'Высшее',
+    'f-pk': 'ПК/ДПО', 'f-pp': 'Переподготовка', 'f-pk-year': 'ПК-ПП в году',
+    'f-class': 'Классное руководство', 'f-hours': 'Часы ПК-ПП',
+    'f-subjects': 'Число предметов', 'f-parallels': 'Число параллелей',
+    'f-min-parallel': 'Младшая', 'f-max-parallel': 'Старшая',
+    'f-status': 'Исход', 'f-risk': 'Риск', 'f-search': 'Сравнение',
+}
+
+
+def active_labels(values):
+    labels = []
+    for fid, value in values.items():
+        if value is None or value == EXTRA_DEFAULTS[fid] or fid == 'f-staff':
+            continue
+        if fid in RANGES:
+            label = '–'.join(map(str, value))
+        elif isinstance(value, list):
+            names = CAT_LABELS if fid == 'f-category' else OUTCOMES
+            label = ', '.join(names.get(v, subject_label(str(v))) for v in value)
+        elif fid == 'f-sex':
+            label = 'М' if value else 'Ж'
+        else:
+            label = {0: 'нет', 1: 'да', 'unknown': 'н/д'}[value]
+        labels.append(f'{LABELS[fid]} · {label}')
+    labels.append('Условно полные + выбранная школа' if values.get('f-staff') else 'Все выгрузки')
+    return labels

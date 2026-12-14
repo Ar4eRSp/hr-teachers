@@ -15,6 +15,28 @@ class Selection:
     district: str | None = None
     school: int | None = None
     role: str = 'city'
+    actual_year: int | None = None
+    before: pd.DataFrame | None = None
+    statuses: tuple = ()
+    levels: tuple = ()
+    search: tuple = ()
+
+    @cached_property
+    def reference(self) -> 'Selection':
+        """Знаменатели до отбора по исходу или уровню риска, с прочими условиями."""
+        if self.before is None:
+            return self
+        return replace(self, df=self.before, before=None, statuses=(), levels=())
+
+    @cached_property
+    def scope(self) -> pd.DataFrame:
+        """В сравнении учителя своя школа остаётся рядом со школами выбранных округов."""
+        if self.role != 'teacher':
+            return self.unit
+        if not self.search:
+            return self.city
+        return self.city[self.city['district'].isin(self.search) |
+                         self.city['school_num'].eq(self.school)]
 
     @cached_property
     def city(self) -> pd.DataFrame:
@@ -30,7 +52,7 @@ class Selection:
 
     @cached_property
     def mobility(self) -> 'Selection':
-        year = mt.mobility_year(self.df, self.year)
+        year = self.actual_year or mt.mobility_year(self.df, self.year)
         return self if year == self.year else replace(self, year=year)
 
     @cached_property
