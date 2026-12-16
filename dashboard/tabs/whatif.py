@@ -71,9 +71,10 @@ def render(year):
             form,
             html.Div([
                 html.Div(id='wi-result', **{'aria-live': 'polite'}),
-                cm.note('Учебный расчёт на условном профиле. Модель не оценивает эффективность кадровых мер. '
-                        'Прогноз не устанавливает причинно-следственных связей и не предназначен '
-                        'для решений о конкретном сотруднике.'),
+                cm.explanation('Ограничения прогноза', cm.caption(
+                    'Учебный расчёт на условном профиле. Модель не оценивает эффективность кадровых мер. '
+                    'Прогноз не устанавливает причинно-следственных связей и не предназначен '
+                    'для решений о конкретном сотруднике.')),
             ], className='wi-output'),
         ], className='wi-body'),
     ], className='whatif')]
@@ -84,7 +85,7 @@ def _estimate(row):
     level = row.risk_level
     return html.Div([
         html.Div([
-            html.Div('Прогноз модели', className='card-title'),
+            html.Div('Вероятность ухода', className='card-title'),
             html.Span(level + ' риск', className='wi-level',
                       style={'background': ch.RISK_COLORS[mt.RISK_ORDER.index(level)],
                              'color': 'white' if level == 'Высокий' else ch.INK}),
@@ -105,7 +106,7 @@ def _explanation(values):
     if values is None:
         return cm.note('Объяснение SHAP недоступно. Показаны только модельные вероятности.')
     contributions = values.iloc[0].rename_axis('factor').reset_index(name='contribution')
-    graph = cm.graph(ch.fig_shap_explanation(contributions, profile=True), height=284, gid='wi-shap')
+    graph = cm.graph(ch.fig_shap_explanation(contributions, profile=True), height=246, gid='wi-shap')
     graph.children.append(html.Div(
         'Плюс повышает оценку ухода относительно базы модели, минус понижает. '
         'SHAP объясняет ответ модели. Вклады не измеряются в процентных пунктах.', className='hint'))

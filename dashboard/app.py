@@ -48,14 +48,14 @@ app.layout = html.Div([
             html.Span('Роль', className='role-label'),
             dcc.Dropdown(id='f-role', value='city', clearable=False, searchable=False,
                          options=[{'label': v, 'value': k} for k, v in flt.ROLES.items()],
-                         className='dd dd-role'),
+                         className='dd-role'),
         ], className='header-right'),
     ], className='header'),
     flt.top_bar(),
     html.Div([
         flt.sidebar(),
         dcc.Loading(html.Main(id='content', className='content'), type='dot',
-                    color='#2f6db4', parent_className='content-wrap', delay_show=300),
+                    color='var(--blue)', parent_className='content-wrap', delay_show=300),
     ], className='body'),
 ], className='app')
 
@@ -69,6 +69,16 @@ def change_role(role):
     return (role_tabs(role), ROLE_TABS[role][0], role != 'teacher', role == 'teacher',
             'forecast' not in ROLE_TABS[role],
             'Мобильность и риск' if 'forecast' in ROLE_TABS[role] else 'Мобильность')
+
+
+@app.callback(
+    Output('sidebar', 'hidden'), Output('toggle-filters', 'aria-expanded'),
+    Input('tabs', 'value'), Input('toggle-filters', 'n_clicks'), State('sidebar', 'hidden'),
+)
+def show_sidebar(tab, _, hidden):
+    # На обзоре панель открыта сразу. Сворачивание сохраняет все значения.
+    opened = hidden if ctx.triggered_id == 'toggle-filters' else tab == 'overview'
+    return not opened, str(opened).lower()
 
 
 # Округ и школа: роль, ручной выбор, клик по плитке округа, сброс

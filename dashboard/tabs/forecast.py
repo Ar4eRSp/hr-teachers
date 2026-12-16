@@ -18,14 +18,14 @@ def _explanations(sel, n):
     group = f'{sel.unit_name} · {cm.fmt(n, 0)} чел. после отбора · '
     return [
         cm.grid(
-            (6, cm.graph(ch.fig_shap_importance(importance, scope=all_rows), gid='shap-global')),
-            (6, cm.graph(ch.fig_shap_explanation(signed, scope=group), gid='shap-group')),
+            (6, cm.graph(ch.fig_shap_importance(importance, scope=all_rows), 242, gid='shap-global')),
+            (6, cm.graph(ch.fig_shap_explanation(signed, scope=group), 242, gid='shap-group')),
         ),
-        cm.note(f'{shap.version}. SHAP объясняет прогноз модели. Важность показывает среднюю силу '
-                'вклада без учёта знака. В группе плюс повышает оценку риска относительно базы модели, '
-                'минус понижает. Противоположные вклады могут компенсироваться. '
-                'Шкала SHAP — логарифм шансов ухода. Вклады нельзя читать как процентные пункты. '
-                'Высокая важность признака не доказывает, что он был причиной ухода.'),
+        cm.caption(f'{shap.version}. SHAP объясняет прогноз модели. Важность показывает среднюю силу '
+                   'вклада без учёта знака. В группе плюс повышает оценку риска относительно базы модели, '
+                   'минус понижает. Противоположные вклады могут компенсироваться. '
+                   'Шкала SHAP — логарифм шансов ухода. Вклады нельзя читать как процентные пункты. '
+                   'Высокая важность признака не доказывает, что он был причиной ухода.'),
     ]
 
 
@@ -41,9 +41,9 @@ def render(sel: Selection):
 
     high = mt.risk_kpis(sel.reference.unit) if sel.levels else risk
     head = [
-        cm.note(f'Срез {sel.year} → {sel.year + 1}. Уход означает отсутствие в следующем срезе. '
-                'Присутствие включает смену школы. Ожидаемые числа — суммы вероятностей. '
-                'Низкий риск при p < 25%, средний при 25% ≤ p < 50%, высокий при p ≥ 50%.'),
+        cm.caption(f'Прогноз {sel.year} → {sel.year + 1} · Уход — отсутствие в следующем срезе. '
+                   'Присутствие включает смену школы. Ожидаемые числа — суммы вероятностей. '
+                   'Риск ниже 25% — низкий, от 25% до 50% — средний, от 50% — высокий.'),
         cm.kpi_row([
             cm.kpi('Ср. оценка присутствия в системе', cm.fmt(risk['prob_remain'], 1, '%'),
                    'Ожидается ' + cm.fmt(risk['expected_present'], 1) + ' чел.'),
@@ -54,15 +54,19 @@ def render(sel: Selection):
                    accent='orange'),
             cm.kpi('С прогнозом', cm.fmt(risk['predicted_n'], 0),
                    f'из {cm.fmt(len(part), 0)} сотрудников'),
-        ]),
+        ], extra_class='risk-kpis'),
     ]
     if sel.levels:
         return head + [
             *_explanations(sel, risk['predicted_n']),
-            cm.selected_groups(sel, 'district', 'Доля выбранных уровней по округам'),
-            cm.selected_groups(sel, 'school_num', 'Доля выбранных уровней по школам'),
-            cm.selected_groups(sel, 'speciality', 'Доля выбранных уровней по направлениям'),
-            cm.graph(ch.fig_forecast_by_subject(sel)),
+            cm.grid(
+                (6, cm.selected_groups(sel, 'district', 'Доля выбранных уровней по округам')),
+                (6, cm.selected_groups(sel, 'school_num', 'Доля выбранных уровней по школам')),
+            ),
+            cm.grid(
+                (6, cm.selected_groups(sel, 'speciality', 'Доля выбранных уровней по направлениям')),
+                (6, cm.graph(ch.fig_forecast_by_subject(sel))),
+            ),
         ]
     directions = cm.graph(ch.fig_risk_distribution(part, 'speciality', 'Уровни риска по направлениям'))
     groups = [directions]

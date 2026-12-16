@@ -10,9 +10,11 @@ def render(sel: Selection):
     year = actual.year
     if sel.statuses:
         return [
-            cm.selected_groups(sel, 'school_num', 'Доля выбранных исходов по школам'),
-            cm.selected_groups(sel, 'speciality', 'Доля выбранных исходов по направлениям'),
-            cm.note('Снимите отбор по исходам, чтобы увидеть распределение и динамику всех статусов.'),
+            cm.grid(
+                (6, cm.selected_groups(sel, 'school_num', 'Доля выбранных исходов по школам')),
+                (6, cm.selected_groups(sel, 'speciality', 'Доля выбранных исходов по направлениям')),
+            ),
+            cm.caption('Снимите отбор по исходам, чтобы увидеть распределение и динамику всех статусов.'),
         ]
     unit = mt.mobility_kpis(actual.unit)
     if not unit:
@@ -21,11 +23,11 @@ def render(sel: Selection):
     district = actual.comparison_district
     above, total = mt.schools_above_city(sel.df, year, district)
     prev_above, prev_total = mt.schools_above_city(sel.df, year - 1, district)
-    head = [cm.note(f'Факт {year} → {year + 1} · {actual.unit_name} · '
-                    f'{unit["known_n"]} известных исходов. Отток объединяет смену школы и '
-                    'отсутствие в следующем срезе. Причина отсутствия неизвестна.')]
+    period = (f'Факт {year} → {year + 1} · {actual.unit_name} · '
+              f'{cm.fmt(unit["known_n"], 0)} известных исходов.')
     if year != sel.year:
-        head.append(cm.note(f'Исходы {sel.year} года неизвестны. Для отбора по статусу выберите {year} год.'))
+        period += f' Исходы {sel.year} года неизвестны. Для отбора по статусу выберите {year} год.'
+    head = [cm.caption(period)]
     compare = actual.comparison_label
     city = mt.mobility_kpis(actual.city) if compare else {}
     comparison = district or 'по всей Москве'
@@ -45,10 +47,12 @@ def render(sel: Selection):
     ]))
     return head + [
         cm.grid(
-            (5, cm.graph(ch.fig_dynamics_years(sel.df, sel.district, sel.school), 400)),
-            (7, cm.graph(ch.fig_schools_outflow(sel.df, year, district), 400)),
+            (4, cm.graph(ch.fig_dynamics_years(sel.df, sel.district, sel.school), 278)),
+            (8, cm.graph(ch.fig_schools_outflow(sel.df, year, district), 278)),
         ),
-        cm.graph(ch.fig_mobility_heatmap(actual), 380),
+        cm.graph(ch.fig_mobility_heatmap(actual), 276, gid='outflow-matrix'),
+        cm.caption('Отток объединяет смену школы и отсутствие в следующем срезе. '
+                   'Причина отсутствия неизвестна.'),
         details(actual.district_rows, 'school_num', 'Школы · ' + (district or 'Москва'), year),
         details(actual.unit, 'speciality', 'Направления · ' + actual.unit_name, year),
     ]

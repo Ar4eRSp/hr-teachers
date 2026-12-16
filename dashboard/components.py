@@ -5,7 +5,7 @@ from dash import html, dcc, dash_table
 import charts as ch
 import metrics as mt
 
-TILE_COLORS = ['#dfe8f2', '#a9c1df', '#f0b98d', '#b5490f']
+TILE_COLORS = [ch.BLUE_PALE, '#a9bfdf', ch.ORANGE_LT, ch.RISK_COLORS[0]]
 TILE_TEXT = [ch.INK, ch.INK, ch.INK, 'white']
 TILE_LEGEND = ['ниже на 1,5+ п.п.', 'немного ниже', 'выше среднего', 'выше на 2,5+ п.п.']
 
@@ -36,31 +36,39 @@ def grid(*cells):
                     className='grid')
 
 
-def graph(fig, height=360, gid=None):
+def graph(fig, height=292, gid=None):
     """Высота карточки включает HTML-заголовок, подзаголовок и легенду."""
     meta = fig.layout.meta or {}
     header = []
     if meta.get('title'):
         header.append(html.Div(meta['title'], className='card-title'))
-        height -= 24
+        height -= 22
         fig.update_layout(title=None, showlegend=False, margin=dict(t=8))
     if meta.get('subtitle'):
         header.append(html.Div(meta['subtitle'], className='card-sub'))
-        height -= 20
+        height -= 21
     legend = _legend(fig) if meta.get('legend') else None
     if legend:
         header.append(legend)
-        height -= 24
+        height -= 22
     props = {'id': gid} if gid else {}
     plot = dcc.Graph(figure=fig, config={'displayModeBar': False},
                      responsive=True, style={'height': f'{height}px'}, **props)
-    return html.Div([*header, plot], className='card')
+    return html.Div([*header, plot], className='card chart')
 
 
-def kpi(title, value, sub=None, accent=None, compare=None):
+def kpi(title, value, sub=None, accent=None, compare=None, benchmark=None):
     """KPI-карточка. compare - список пар (подпись, значение) справа."""
     body = [html.Div(title, className='kpi-title'),
             html.Div(value, className='kpi-value' + (f' kpi-{accent}' if accent else ''))]
+    if benchmark and all(pd.notna(v) for v in benchmark):
+        school, city = benchmark
+        # Ширина полосы и засечка в пределах одной карточки.
+        scale = (max(school, city) or 1) * 1.25
+        body.append(html.Div([
+            html.Div(style={'width': f'{school / scale:.2%}'}),
+            html.Span(style={'left': f'{city / scale:.2%}'}),
+        ], className='benchmark'))
     if sub:
         body.append(html.Div(sub, className='kpi-sub'))
     children = [html.Div(body, className='kpi-main')]
@@ -70,13 +78,21 @@ def kpi(title, value, sub=None, accent=None, compare=None):
     return html.Div(children, className='card kpi' + (' kpi-wide' if compare else ''))
 
 
-def kpi_row(cards, cols=None):
-    return html.Div(cards, className='kpi-row',
-                    style={'gridTemplateColumns': f'repeat({cols or len(cards)}, minmax(0, 1fr))'})
+def kpi_row(cards, cols=None, extra_class=''):
+    return html.Div(cards, className=f'kpi-row {extra_class}'.strip(),
+                    style={'--columns': cols or len(cards)})
 
 
 def note(text):
     return html.Div(text, className='note')
+
+
+def caption(text):
+    return html.Div(text, className='caption')
+
+
+def explanation(label, *children):
+    return html.Details([html.Summary(label), *children], className='explanation')
 
 
 def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_year=None):
@@ -96,35 +112,43 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_yea
         [html.Div('Относительно Москвы', className='legend-title')] +
         [html.Div([html.Span(className='swatch', style={'background': c}), t])
          for c, t in zip(TILE_COLORS, TILE_LEGEND)] +
-        [html.Div('Клик по округу — фильтр по округу на всех вкладках', className='hint')],
+        [html.Div('Выберите округ, чтобы применить фильтр на всех вкладках сводок.', className='hint')],
         className='tile-legend')
     return html.Div([
         html.Div(name, className='card-title'),
         html.Div(f'Доля педагогов · среднее по Москве {fmt(city, 1, "%")}', className='card-sub'),
         html.Div([html.Div(tiles, className='tiles'), legend], className='tiles-wrap'),
-    ], className='card')
+    ], className='card district-card')
 
 
-def data_table(df: pd.DataFrame, title, subtitle, tid, empty='Нет групп от 5 человек для этих условий'):
+def data_table(df: pd.DataFrame, title, subtitle, tid, empty='Нет групп от 5 человек для этих условий',
+               highlight_own=False):
+    text_columns = [c for c in df if c in (df.columns[0], 'Округ')]
     return html.Div([
         html.Div(title, className='card-title'),
         html.Div(subtitle, className='card-sub'),
         dash_table.DataTable(
             id=tid, data=df.to_dict('records'),
-            columns=[{'name': c, 'id': c, 'type': 'numeric' if pd.api.types.is_numeric_dtype(df[c])
-                      else 'text'} for c in df.columns],
+            columns=[{'name': c, 'id': c, 'type': 'numeric',
+                      'format': {'locale': {'decimal': ','}, 'specifier': '', 'nully': '—'}}
+                     if pd.api.types.is_numeric_dtype(df[c]) else {'name': c, 'id': c, 'type': 'text'}
+                     for c in df.columns],
             sort_action='native', page_size=12,
             style_as_list_view=True,
             style_table={'overflowX': 'auto'},
-            style_header={'fontWeight': 600, 'backgroundColor': 'transparent',
+            style_header={'fontWeight': 600, 'fontSize': 12, 'backgroundColor': 'transparent',
                           'whiteSpace': 'normal', 'height': 'auto',
-                          'borderBottom': f'1px solid {ch.INK}', 'color': ch.MUTED},
-            style_cell={'fontFamily': ch.FONT, 'fontSize': 13, 'padding': '8px 10px',
-                        'backgroundColor': 'transparent', 'color': ch.INK,
-                        'border': 'none', 'borderBottom': '1px solid #e6e3de'},
-            style_cell_conditional=[{'if': {'column_id': df.columns[0]}, 'textAlign': 'left'}],
+                          'borderBottom': '1px solid var(--stroke)', 'color': ch.MUTED},
+            style_cell={'fontFamily': ch.FONT, 'fontSize': 13, 'padding': '6px 8px',
+                        'whiteSpace': 'normal', 'height': 'auto', 'color': ch.INK,
+                        'border': 'none', 'borderBottom': '1px solid var(--line)'},
+            style_cell_conditional=[{'if': {'column_id': c}, 'textAlign': 'left'} for c in text_columns],
+            style_data_conditional=[{
+                'if': {'filter_query': '{Школа №} contains "(моя)"'},
+                'backgroundColor': '#e8eef8', 'fontWeight': 600,
+            }] if highlight_own else [],
         ) if len(df) else html.Div(empty, className='empty'),
-    ], className='card')
+    ], className='card table-card')
 
 
 def empty_group(part, year):
@@ -134,9 +158,9 @@ def empty_group(part, year):
 
 
 def selection_note(part, base):
-    return note(f'Отобрано {fmt(len(part), 0)} из {fmt(len(base), 0)} '
-                f'({fmt(100 * len(part) / len(base), 1, "%")}). '
-                'База включает всех с известным исходом или прогнозом при остальных выбранных условиях.')
+    return caption(f'Отобрано {fmt(len(part), 0)} из {fmt(len(base), 0)} '
+                   f'({fmt(100 * len(part) / len(base), 1, "%")}). '
+                   'База включает всех с известным исходом или прогнозом при остальных выбранных условиях.')
 
 
 def selected_groups(sel, by, title):
@@ -147,5 +171,5 @@ def selected_groups(sel, by, title):
         table = table[table[by] != 'не указано'].copy()
         table[by] = table[by].map(mt.subject_label)
     return data_table(table.rename(columns=names).round(2), title,
-                      f'{sel.unit_name} · {sel.year} · от {mt.MIN_GROUP} выбранных сотрудников',
+                      f'{sel.unit_name} · {sel.year} · число и доля показаны при отборе от {mt.MIN_GROUP} сотрудников',
                       'selected-' + by)

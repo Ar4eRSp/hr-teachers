@@ -118,9 +118,18 @@ def school_options(district: str | None, year=None) -> list[dict]:
             for number, complete in zip(schools['school_num'], schools['school_staff_complete'])]
 
 
+def _dropdown(**props):
+    return dcc.Dropdown(labels={
+        'select_all': 'Выбрать все', 'deselect_all': 'Снять выбор',
+        'selected_count': 'Выбрано {num_selected}', 'search': 'Поиск',
+        'clear_search': 'Очистить поиск', 'clear_selection': 'Снять выбор',
+        'no_options_found': 'Нет совпадений',
+    }, **props)
+
+
 def _multi(fid, values):
     options = [{'label': subject_label(str(value)), 'value': value} for value in values]
-    return dcc.Dropdown(id=fid, options=options, value=EXTRA_DEFAULTS[fid], multi=True, placeholder='Все')
+    return _dropdown(id=fid, options=options, value=EXTRA_DEFAULTS[fid], multi=True, placeholder='Все')
 
 
 def _slider(fid):
@@ -130,7 +139,7 @@ def _slider(fid):
 
 
 def _field(label, control):
-    return html.Div([html.Label(label, className='field-label'), control],
+    return html.Div([html.Label(label, className='field-label', htmlFor=control.id), control],
                     className='field', id=control.id + '-field')
 
 
@@ -145,15 +154,22 @@ def _group(title, children, open_=False):
 
 def top_bar():
     return html.Div([
-        _field('Год', dcc.Dropdown(id='f-year', options=YEARS, value=YEARS[-1],
-                                   clearable=False, className='dd dd-year')),
-        _field('Округ', dcc.Dropdown(id='f-district', options=DISTRICTS, value=None,
-                                     placeholder='Все округа', className='dd')),
+        _field('Год', _dropdown(id='f-year', options=YEARS, value=YEARS[-1],
+                                clearable=False)),
+        _field('Округ', _dropdown(id='f-district', options=DISTRICTS, value=None,
+                                  placeholder='Все округа')),
         _field('Округа для сравнения', _multi('f-search', DISTRICTS)),
-        _field('Школа', dcc.Dropdown(id='f-school', options=school_options(None), value=None,
-                                     placeholder='Все школы', className='dd')),
+        _field('Школа', _dropdown(id='f-school', options=school_options(None), value=None,
+                                  placeholder='Все школы')),
+        _field('Фактический исход', _dropdown(
+            id='f-status', multi=True, value=[], placeholder='Все исходы',
+            options=[{'value': k, 'label': v} for k, v in OUTCOMES.items()])),
+        _field('Риск ухода из системы', _multi('f-risk', RISK_ORDER)),
         html.Div(id='active-chips', className='chips'),
         html.Div([
+            html.Button(['Доп. фильтры', html.Span(id='filters-badge', className='badge')],
+                        id='toggle-filters', className='btn btn-filters', n_clicks=0,
+                        **{'aria-controls': 'sidebar', 'aria-expanded': 'true'}),
             html.Button('Сбросить', id='btn-reset', className='btn'),
             html.Button('Выгрузить CSV', id='btn-csv', className='btn btn-primary'),
             dcc.Download(id='download-csv'),
@@ -163,19 +179,11 @@ def top_bar():
 
 def sidebar():
     return html.Aside([
-        html.Div([html.Span('Дополнительные фильтры'),
-                  html.Span(id='filters-badge', className='badge')], className='sidebar-title'),
+        html.Div('Дополнительные фильтры', className='sidebar-title'),
         _group('Должность и направление', [
             _field('Основная должность', _multi('f-position', POSITIONS)),
             _field('Направление деятельности', _multi('f-subject', [*SUBJECTS, 'не указано'])),
             html.P('В выборке разные должности. Точный перечень предметов недоступен.', className='hint'),
-        ], open_=True),
-        _group(html.Span(id='outcome-title'), [
-            _field('Фактический исход среза', dcc.Dropdown(
-                id='f-status', multi=True, value=[], placeholder='Все исходы',
-                options=[{'value': k, 'label': v} for k, v in OUTCOMES.items()])),
-            _field('Риск ухода из системы', _multi('f-risk', RISK_ORDER)),
-            html.P(id='outcome-hint', className='hint'),
         ], open_=True),
         _group('Демография', [
             _field('Пол', _radio('f-sex', [{'label': 'Все', 'value': ALL},
@@ -185,7 +193,7 @@ def sidebar():
         _group('Опыт и квалификация', [
             _field('Педагогический стаж, лет', _slider('f-exp')),
             _field('Общий стаж, лет', _slider('f-exp-all')),
-            _field('Квалификационная категория', dcc.Dropdown(
+            _field('Квалификационная категория', _dropdown(
                 id='f-category', options=[{'label': v, 'value': k} for k, v in CAT_LABELS.items()],
                 value=EXTRA_DEFAULTS['f-category'], multi=True, placeholder='Все')),
             _field('Есть запись о степени', _radio('f-degree')),
@@ -213,6 +221,9 @@ def sidebar():
             html.P('Между границами возможны пропуски. Сведений о предпрофессиональных классах нет.',
                    className='hint'),
         ]),
+        _group(html.Span(id='outcome-title'), [
+            html.P(id='outcome-hint', className='hint'),
+        ]),
         _group('Качество данных', [
             dcc.Checklist(id='f-staff', value=EXTRA_DEFAULTS['f-staff'], className='check',
                           options=[{'label': ' Только условно полные выгрузки школ', 'value': 'complete'}]),
@@ -220,7 +231,7 @@ def sidebar():
                    'Выбранная школа сохраняется в сравнении. «Нет» у флага обучения означает отсутствие отметки в выгрузке.',
                    className='hint'),
         ]),
-    ], className='sidebar')
+    ], className='sidebar', id='sidebar', hidden=False)
 
 
 LABELS = {
