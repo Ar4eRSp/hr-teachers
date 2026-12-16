@@ -2,6 +2,10 @@
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
 .venv/
 venv/
 
@@ -18,6 +22,11 @@ Thumbs.db
 .DS_Store
 
 # Локальные документы, материалы защиты и временные выгрузки
+*.pdf
+*.log
+*.tmp
+*.bak
+~$*
 /docs/
 /tmp/
 /AGENTS.md
