@@ -6,13 +6,15 @@ from tabs import Selection
 
 
 def summary(sel: Selection):
-    history = sel.reference.mobility
-    table = mt.school_summary(sel.scope, history.scope if not sel.levels else sel.scope.iloc[:0],
-                              sel.year, None if sel.levels else history.year)
+    if sel.levels:
+        table = mt.school_summary(sel.scope, None, sel.year, None)
+    else:
+        history = sel.reference.mobility
+        table = mt.school_summary(sel.scope, history.scope, sel.year, history.year)
     if sel.before is not None:
-        groups = mt.outcome_table(sel.scope, sel.reference.scope, 'school_num').set_index('school_num')
-        table['eligible_n'] = table['school_num'].map(groups['База'])
-        table['selected_pct'] = table['school_num'].map(groups['Доля, %']).round(2)
+        eligible = sel.reference.scope.groupby('school_num').size()
+        table['eligible_n'] = table['school_num'].map(eligible)
+        table['selected_pct'] = (table['teachers'] / table['eligible_n'] * 100).round(2)
         table['selected_outcomes'] = ', '.join(sel.statuses)
         table['selected_risk'] = ', '.join(sel.levels)
     if sel.role == 'teacher':
@@ -30,8 +32,8 @@ def comparison_table(sel):
         labels['teachers'] = 'Человек'
         labels.update(students_per_teacher='Учеников на сотрудника', parallels_mean='Параллели, ср.',
                       subjects_mean='Предметы, ср.', class_pct='Классное рук., %')
-        table['school_num'] = table['school_num'].astype(str).where(
-            ~table['own_school'], table['school_num'].astype(str) + ' (моя)')
+        numbers = table['school_num'].astype(str)
+        table['school_num'] = numbers.mask(table['own_school'], numbers + ' (моя)')
     else:
         title = 'Образование и мобильность по школам'
         labels.update(higher_pct='Высшее, %', ped_pct='Высшее пед., %',

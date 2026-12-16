@@ -31,24 +31,22 @@ app = Dash(__name__, title='СППР · Кадровая динамика', supp
 
 
 def role_tabs(role):
-    labels = {'schools': 'Сравнение школ' if role == 'teacher' else 'Школы и образование',
-              'load': 'Обзор по городу'}
-    return [dcc.Tab(label=labels[key] if key in labels else TABS[key][0], value=key,
-                    className='nav-tab', selected_className='nav-tab--selected')
-            for key in ROLE_TABS[role]]
+    labels = {key: title for key, (title, _) in TABS.items()}
+    labels['schools'] = 'Сравнение школ' if role == 'teacher' else 'Школы и образование'
+    labels['load'] = 'Обзор по городу'
+    return [dcc.Tab(label=labels[key], value=key, className='nav-tab',
+                    selected_className='nav-tab--selected') for key in ROLE_TABS[role]]
 
 
 app.layout = html.Div([
     html.Header([
         html.Div('СППР · Кадровая динамика', className='brand'),
-        dcc.Tabs(id='tabs', value='overview', className='nav-tabs',
-                 children=role_tabs('city')),
+        dcc.Tabs(id='tabs', value='overview', children=role_tabs('city')),
         html.Div([
             html.Span('демо', className='tag', title='Роль выбирается вручную, без авторизации'),
-            html.Span('Роль', className='role-label'),
+            html.Span('Роль'),
             dcc.Dropdown(id='f-role', value='city', clearable=False, searchable=False,
-                         options=[{'label': v, 'value': k} for k, v in flt.ROLES.items()],
-                         className='dd-role'),
+                         options=[{'label': v, 'value': k} for k, v in flt.ROLES.items()]),
         ], className='header-right'),
     ], className='header'),
     flt.top_bar(),
@@ -66,9 +64,11 @@ app.layout = html.Div([
     Output('f-risk-field', 'hidden'), Output('outcome-title', 'children'), Input('f-role', 'value'),
 )
 def change_role(role):
-    return (role_tabs(role), ROLE_TABS[role][0], role != 'teacher', role == 'teacher',
-            'forecast' not in ROLE_TABS[role],
-            'Мобильность и риск' if 'forecast' in ROLE_TABS[role] else 'Мобильность')
+    tabs = ROLE_TABS[role]
+    teacher = role == 'teacher'
+    has_forecast = 'forecast' in tabs
+    title = 'Мобильность и риск' if has_forecast else 'Мобильность'
+    return role_tabs(role), tabs[0], not teacher, teacher, not has_forecast, title
 
 
 @app.callback(
@@ -91,22 +91,24 @@ def show_sidebar(tab, _, hidden):
     Input('f-year', 'value'),
 )
 def sync_unit(role, district, school, _tiles, _reset, year):
-    trig = ctx.triggered_id
-    if trig in ('btn-reset', 'f-role'):
+    trigger = ctx.triggered_id
+    if trigger in ('btn-reset', 'f-role'):
         district, school = None, None
-    elif isinstance(trig, dict):  # клик по плитке округа
-        clicks = {i['id']['index']: i.get('value') for i in ctx.inputs_list[3]}
-        if not clicks.get(trig['index']) or role == 'director':  # плитка только что появилась
+    elif isinstance(trigger, dict):
+        # При появлении плиток Dash тоже вызывает обработчик, хотя клика ещё не было.
+        clicks = {tile['id']['index']: tile.get('value') for tile in ctx.inputs_list[3]}
+        if not clicks.get(trigger['index']) or role == 'director':
             return (no_update,) * 6
-        district, school = trig['index'], None
-    elif trig == 'f-district' and school is not None and SCHOOL_DISTRICT.get(school) != district:
+        district, school = trigger['index'], None
+    elif trigger == 'f-district' and SCHOOL_DISTRICT.get(school) != district:
         school = None
-    elif trig == 'f-school' and school is not None:
+    elif trigger == 'f-school' and school is not None:
         district = SCHOOL_DISTRICT.get(school)
 
     own_school = role in ('director', 'teacher')
     if own_school:
-        school = school if school is not None else DEFAULT_SCHOOL
+        if school is None:
+            school = DEFAULT_SCHOOL
         district = SCHOOL_DISTRICT.get(school)
     elif role == 'district' and not district:
         district = SCHOOL_DISTRICT.get(school) if school is not None else DISTRICTS[0]
@@ -117,9 +119,10 @@ def sync_unit(role, district, school, _tiles, _reset, year):
 
 
 def available_outcomes(year, role):
-    frame = DF[DF['year'] == year]
-    return (frame['movement_type'].notna().any(),
-            'forecast' in ROLE_TABS[role] and mt.probabilities(frame).notna().any())
+    frame = DF.loc[DF['year'] == year, ['movement_type', 'prob_leave']]
+    actual = frame['movement_type'].notna().any()
+    forecast = 'forecast' in ROLE_TABS[role] and mt.probabilities(frame).notna().any()
+    return actual, forecast
 
 
 @app.callback(
@@ -138,10 +141,11 @@ def filter_hints(year, role):
             f'Выгрузки за {mt.training_period(year)}. Ноль означает 0 учтённых часов.')
 
 
-# Содержимое вкладки
 def _selection(year, district, school, role, extra_values) -> Selection:
+    """Общий отбор для экрана и CSV. Для долей запоминаем базу до выбора исхода или риска."""
     values = dict(zip(flt.EXTRA_IDS, extra_values))
     year = int(year)
+    # После смены года или роли от браузера ещё могут прийти прежние значения.
     actual, forecast_available = available_outcomes(year, role)
     statuses = values.pop('f-status', None) or []
     levels = values.pop('f-risk', None) or []
@@ -152,10 +156,10 @@ def _selection(year, district, school, role, extra_values) -> Selection:
         levels = []
     if role != 'teacher':
         search = []
+
     df = flt.apply_filters(DF, values, school)
     before = None
     if statuses or levels:
-        # Каждый отбор имеет собственный знаменатель. Уровни 2024 не переносим в 2023.
         frame = df[df['year'] == year]
         known = frame['movement_type'].notna() if statuses else mt.probabilities(frame).notna()
         before = frame[known]
@@ -176,21 +180,20 @@ def render(tab, year, district, school, role, *extra):
     if tab == 'whatif':
         return whatif.render(year)
     sel = _selection(year, district, school, role, extra)
-    part = sel.mobility.unit if tab == 'mobility' else sel.unit
-    if tab in ('schools', 'load'):
-        part = sel.scope
     if tab == 'mobility' and sel.levels:
         return [cm.note('У группы прогнозного риска нет известного исхода за этот год. '
                         'Снимите отбор по риску для просмотра общей истории.')]
+    current = sel.mobility if tab == 'mobility' else sel
+    part = current.scope
     if len(part) < mt.MIN_GROUP:
-        period = sel.mobility.year if tab == 'mobility' else year
-        return [cm.empty_group(part, period)]
+        return [cm.empty_group(part, current.year)]
     head = []
     if sel.before is not None:
         head.append(cm.selection_note(part, sel.reference.scope))
     if tab in ('schools', 'load'):
         return head + schools.render(sel, tab)
-    return head + TABS[tab][1].render(sel)
+    _, module = TABS[tab]
+    return head + module.render(sel)
 
 
 @app.callback(
@@ -210,7 +213,9 @@ def update_scenario(*args):
     *values, role, year = args
     if 'whatif' not in ROLE_TABS.get(role, ()):
         return [], None
-    return whatif.result(year, dict(zip(scenario.DEFAULTS, values, strict=True)))
+    # Порядок полей совпадает со списком Input выше. В модель передаём значения по именам.
+    settings = dict(zip(scenario.DEFAULTS, values, strict=True))
+    return whatif.result(year, settings)
 
 
 # Сброс, счётчик фильтров, выгрузка
@@ -220,10 +225,13 @@ def update_scenario(*args):
     prevent_initial_call=True,
 )
 def reset_filters(_, role, year):
-    if ctx.triggered_id == 'f-year':
-        return no_update, *(d if fid in ('f-status', 'f-risk') else no_update
-                            for fid, d in flt.EXTRA_DEFAULTS.items())
-    return YEARS[-1], *flt.EXTRA_DEFAULTS.values()
+    if ctx.triggered_id != 'f-year':
+        return YEARS[-1], *flt.EXTRA_DEFAULTS.values()
+    # При смене года сбрасываем только отбор по факту и прогнозу.
+    changes = dict.fromkeys(flt.EXTRA_IDS, no_update)
+    changes['f-status'] = []
+    changes['f-risk'] = []
+    return no_update, *changes.values()
 
 
 @app.callback(

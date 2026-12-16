@@ -31,9 +31,9 @@ def _explanations(sel, n):
 
 def render(sel: Selection):
     part = sel.unit
-    risk = mt.risk_kpis(part)
     if part.empty:
         return [cm.empty_group(part, sel.year)]
+    risk = mt.risk_kpis(part)
     if not risk:
         if mt.probabilities(part).notna().any():
             return [cm.note('Меньше пяти сотрудников с прогнозом. Оценки скрыты.')]
@@ -43,7 +43,8 @@ def render(sel: Selection):
     head = [
         cm.caption(f'Прогноз {sel.year} → {sel.year + 1} · Уход — отсутствие в следующем срезе. '
                    'Присутствие включает смену школы. Ожидаемые числа — суммы вероятностей. '
-                   'Риск ниже 25% — низкий, от 25% до 50% — средний, от 50% — высокий.'),
+                   f'Риск ниже {mt.RISK_MID:.0%} — низкий, от {mt.RISK_MID:.0%} до {mt.RISK_HIGH:.0%} '
+                   f'— средний, от {mt.RISK_HIGH:.0%} — высокий.'),
         cm.kpi_row([
             cm.kpi('Ср. оценка присутствия в системе', cm.fmt(risk['prob_remain'], 1, '%'),
                    'Ожидается ' + cm.fmt(risk['expected_present'], 1) + ' чел.'),
@@ -56,35 +57,30 @@ def render(sel: Selection):
                    f'из {cm.fmt(len(part), 0)} сотрудников'),
         ], extra_class='risk-kpis'),
     ]
+    explanations = _explanations(sel, risk['predicted_n'])
+    by_subject = cm.graph(ch.fig_forecast_by_subject(sel))
     if sel.levels:
-        return head + [
-            *_explanations(sel, risk['predicted_n']),
+        return head + explanations + [
             cm.grid(
                 (6, cm.selected_groups(sel, 'district', 'Доля выбранных уровней по округам')),
                 (6, cm.selected_groups(sel, 'school_num', 'Доля выбранных уровней по школам')),
             ),
             cm.grid(
                 (6, cm.selected_groups(sel, 'speciality', 'Доля выбранных уровней по направлениям')),
-                (6, cm.graph(ch.fig_forecast_by_subject(sel))),
+                (6, by_subject),
             ),
         ]
     directions = cm.graph(ch.fig_risk_distribution(part, 'speciality', 'Уровни риска по направлениям'))
-    groups = [directions]
     if sel.school is None and not sel.district:
         districts = cm.graph(ch.fig_risk_distribution(part, 'district', 'Уровни риска по округам'))
-        groups = [cm.grid((6, districts), (6, directions))]
+        directions = cm.grid((6, districts), (6, directions))
+    by_school = cm.graph(ch.fig_risk_by_school(sel))
+    result = head + [cm.grid((6, by_school), (6, by_subject)), *explanations, directions]
     if 'age_group' in part:
         ranked = mt.subject_risk(part, by_age=True).head(12).reset_index()
         ranked['speciality'] = ranked['speciality'].map(mt.subject_label)
         ranked['leave'] = (100 * ranked['leave']).round(1)
         ranked.columns = ['Направление', 'Возраст', 'С прогнозом', 'Средний риск, %']
-        groups.append(cm.data_table(ranked, 'Группы с наибольшим средним риском ухода',
+        result.append(cm.data_table(ranked, 'Группы с наибольшим средним риском ухода',
                                     'До 12 сочетаний направления и возраста · от 5 прогнозов', 'risk-age'))
-    return head + [
-        cm.grid(
-            (6, cm.graph(ch.fig_risk_by_school(sel))),
-            (6, cm.graph(ch.fig_forecast_by_subject(sel))),
-        ),
-        *_explanations(sel, risk['predicted_n']),
-        *groups,
-    ]
+    return result

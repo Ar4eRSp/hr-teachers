@@ -3,7 +3,7 @@ import pandas as pd
 from dash import html, dcc
 
 from data import DF, YEARS, DISTRICTS, POSITIONS, SCHOOL_INFO, SUBJECTS
-from metrics import CAT_LABELS, RISK_ORDER, MOVED, LEFT, add_risk, subject_label
+from metrics import CAT_LABELS, RISK_ORDER, MOVED, LEFT, risk_levels, subject_label
 
 ROLES = {
     'city': 'Городской уровень',
@@ -23,7 +23,7 @@ RANGES = {
     'f-parallels': 'n_parallels', 'f-subjects': 'n_subjects',
 }
 
-# id фильтра → значение по умолчанию (по нему же считаются "активные" фильтры и сброс)
+# Порядок полей общий для обработчиков Dash, подписей и сброса.
 EXTRA_DEFAULTS = {
     'f-position': [],
     'f-subject': [],
@@ -68,7 +68,10 @@ BINARY_COLUMNS = {
 
 def apply_filters(df: pd.DataFrame, values: dict, school: int | None = None) -> pd.DataFrame:
     """Все условия действуют и на город сравнения. Полнота не исключает выбранную школу."""
-    selected = EXTRA_DEFAULTS | {key: value for key, value in values.items() if value is not None}
+    selected = EXTRA_DEFAULTS.copy()
+    for key, value in values.items():
+        if value is not None:
+            selected[key] = value
     mask = pd.Series(True, index=df.index)
     # На полном диапазоне сохраняем строки с неизвестным стажем.
     for fid, column in RANGES.items():
@@ -78,11 +81,11 @@ def apply_filters(df: pd.DataFrame, values: dict, school: int | None = None) -> 
         if selected[fid]:
             mask &= df[column].isin(selected[fid])
     for fid, column in BINARY_COLUMNS.items():
-        if selected[fid] != ALL:
-            if selected[fid] == 'unknown':
-                mask &= df[column].isna()
-            else:
-                mask &= df[column] == int(selected[fid])
+        value = selected[fid]
+        if value == 'unknown':
+            mask &= df[column].isna()
+        elif value != ALL:
+            mask &= df[column] == int(value)
     if selected['f-degree'] != ALL:
         has_degree = df['academic_degree_cat'] != 'не_найдено'
         mask &= has_degree == int(selected['f-degree'])
@@ -95,7 +98,7 @@ def filter_outcomes(df, statuses, levels):
     if statuses:
         df = df[df['movement_type'].isin(statuses)]
     if levels:
-        df = df[add_risk(df)['risk_level'].isin(levels)]
+        df = df[risk_levels(df).isin(levels)]
     return df
 
 
@@ -112,10 +115,15 @@ def school_options(district: str | None, year=None) -> list[dict]:
         schools = schools.assign(school_staff_complete=schools['school_num'].map(complete))
     if district:
         schools = schools[schools['district'] == district]
-    return [{'label': f'Школа № {number}' + (
-                 ' · нет данных' if pd.isna(complete) else '' if complete else ' · неполные данные'),
-             'value': int(number)}
-            for number, complete in zip(schools['school_num'], schools['school_staff_complete'])]
+    options = []
+    for school in schools.itertuples():
+        label = f'Школа № {school.school_num}'
+        if pd.isna(school.school_staff_complete):
+            label += ' · нет данных'
+        elif not school.school_staff_complete:
+            label += ' · неполные данные'
+        options.append({'label': label, 'value': int(school.school_num)})
+    return options
 
 
 def _dropdown(**props):

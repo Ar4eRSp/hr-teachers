@@ -53,6 +53,8 @@ def staff_kpis(part: pd.DataFrame) -> dict:
     """Показатели кадрового состава среза (один год)."""
     if part.empty:
         return {}
+    men = part['sex'] == 1
+    women = part['sex'] == 0
     return {
         'teachers': len(part),
         'age_mean': part['age'].mean(),
@@ -64,10 +66,10 @@ def staff_kpis(part: pd.DataFrame) -> dict:
         'degree': pct(part['academic_degree_cat'] != 'не_найдено'),
         'class_manager': pct(part['class_manager'] == 1),
         'pk_recent': pct(part['pk_recent'] == 1),
-        'men': pct(part['sex'] == 1),
-        'women': pct(part['sex'] == 0),
-        'men_n': int(part['sex'].eq(1).sum()),
-        'women_n': int(part['sex'].eq(0).sum()),
+        'men': pct(men),
+        'women': pct(women),
+        'men_n': int(men.sum()),
+        'women_n': int(women.sum()),
         'pk_recent_n': int(part['pk_recent'].sum()),
         'retraining_n': int(part['retraining'].sum()),
         'retraining': pct(part['retraining']),
@@ -111,10 +113,15 @@ def probabilities(part: pd.DataFrame) -> pd.Series:
     return p.where(p.between(0, 1))
 
 
-def add_risk(df: pd.DataFrame) -> pd.DataFrame:
-    levels = pd.cut(probabilities(df), [-np.inf, RISK_MID, RISK_HIGH, np.inf],
+def risk_levels(part: pd.DataFrame) -> pd.Series:
+    """Нижняя граница входит в интервал. Без прогноза уровень риска остаётся пустым."""
+    levels = pd.cut(probabilities(part), [-np.inf, RISK_MID, RISK_HIGH, np.inf],
                     labels=list(reversed(RISK_ORDER)), right=False)
-    return df.assign(risk_level=levels.astype('string'))
+    return levels.astype('string').rename('risk_level')
+
+
+def add_risk(df: pd.DataFrame) -> pd.DataFrame:
+    return df.assign(risk_level=risk_levels(df))
 
 
 def risk_kpis(part: pd.DataFrame) -> dict:
@@ -122,9 +129,10 @@ def risk_kpis(part: pd.DataFrame) -> dict:
     if len(p) < MIN_GROUP:
         return {}
     high = p >= RISK_HIGH
+    remain = 1 - p
     return {'risk_high': pct(high), 'risk_high_n': int(high.sum()),
-            'prob_leave': pct(p), 'prob_remain': pct(1 - p),
-            'expected_left': p.sum(), 'expected_present': (1 - p).sum(),
+            'prob_leave': pct(p), 'prob_remain': pct(remain),
+            'expected_left': p.sum(), 'expected_present': remain.sum(),
             'predicted_n': len(p), 'total_n': len(part)}
 
 
@@ -187,7 +195,7 @@ def _staff_groups(part: pd.DataFrame, by, **extra) -> pd.DataFrame:
     return groups[groups['teachers'] >= MIN_GROUP].copy()
 
 
-def school_summary(part: pd.DataFrame, mob_part: pd.DataFrame,
+def school_summary(part: pd.DataFrame, mob_part: pd.DataFrame | None,
                    year: int, mob_year: int | None) -> pd.DataFrame:
     """CSV: годы и знаменатели указаны явно, доли малых групп не публикуются."""
     columns = ['school_num', 'district', 'snapshot_year', 'mobility_year',
@@ -207,41 +215,48 @@ def school_summary(part: pd.DataFrame, mob_part: pd.DataFrame,
         ped_pct=('edu_pedagogical', 'mean'), pk_n=('pk_recent', 'sum'),
         retraining_n=('retraining', 'sum'))
     schools[['class_pct', 'higher_pct', 'ped_pct']] *= 100
-    history = mobility_counts(mob_part, by).reindex(schools.index, fill_value=0)
-    schools['mobility_teachers'] = history['n'] if mob_year is not None else np.nan
-    schools[['moved_pct', 'left_pct']] = mobility_shares(history[history['n'] >= MIN_GROUP])
+    if mob_part is None:
+        # Для отбора по прогнозному риску история неприменима. В CSV оставляем пустые поля.
+        schools[['mobility_teachers', 'moved_pct', 'left_pct']] = np.nan
+    else:
+        history = mobility_counts(mob_part, by).reindex(schools.index, fill_value=0)
+        schools['mobility_teachers'] = history['n']
+        schools[['moved_pct', 'left_pct']] = mobility_shares(history[history['n'] >= MIN_GROUP])
     schools['snapshot_year'] = year
     schools['mobility_year'] = mob_year
     return schools.round(1).reset_index()[columns]
 
 
-SUBJECT_TABLE_COLS = ['Направление', 'Педагогов', 'Ср. возраст', 'Стаж, медиана',
-                      'Высшая кат., %', 'ПК/ДПО, %', 'N исходов', 'Перешли / ушли']
+SUBJECT_LABELS = {
+    'speciality': 'Направление', 'teachers': 'Педагогов', 'age_mean': 'Ср. возраст',
+    'exp_ped_median': 'Стаж, медиана', 'cat_high_pct': 'Высшая кат., %',
+    'pk_recent_pct': 'ПК/ДПО, %', 'known': 'N исходов', 'outcomes': 'Перешли / ушли',
+}
+SUBJECT_TABLE_COLS = list(SUBJECT_LABELS.values())
 
 
-def subject_table(part: pd.DataFrame, mob_part: pd.DataFrame) -> pd.DataFrame:
+def subject_table(part: pd.DataFrame, mob_part: pd.DataFrame | None) -> pd.DataFrame:
     """Состав за выбранный год и число переходов и уходов за год с известным исходом."""
     part = part[part['speciality'] != 'не указано']
     groups = _staff_groups(part, 'speciality').sort_values('teachers', ascending=False)
-    history = mobility_counts(mob_part, 'speciality')
-    outcomes = history['moved'].astype(str) + ' / ' + history['left'].astype(str)
     groups['age_mean'] = groups['age_mean'].round(1)
     groups['exp_ped_median'] = groups['exp_ped_median'].round().astype('Int64')
     for column in ('cat_high_pct', 'pk_recent_pct'):
         groups[column] = groups[column].round().astype(int)
-    groups['known'] = history['n'].where(history['n'] >= MIN_GROUP).astype('Int64')
-    outcomes = outcomes.mask(history['n'] < MIN_GROUP, 'Скрыто')
-    groups['outcomes'] = outcomes.reindex(groups.index, fill_value='Нет данных')
+    if mob_part is not None:
+        history = mobility_counts(mob_part, 'speciality')
+        visible = history['n'] >= MIN_GROUP
+        groups['known'] = history['n'].where(visible).astype('Int64')
+        outcomes = history['moved'].astype(str) + ' / ' + history['left'].astype(str)
+        groups['outcomes'] = outcomes.where(visible, 'Скрыто').reindex(groups.index, fill_value='Нет данных')
     groups.index = groups.index.map(subject_label)
-    table = groups.reset_index()
-    table.columns = SUBJECT_TABLE_COLS
-    return table
+    return groups.reset_index().rename(columns=SUBJECT_LABELS)
 
 
 def risk_shares(part, by):
     """Распределение уровней только среди валидных прогнозов."""
-    levels = add_risk(part).dropna(subset=['risk_level'])
-    counts = levels.groupby([by, 'risk_level']).size().unstack(fill_value=0)
+    levels = risk_levels(part)
+    counts = pd.crosstab(part[by], levels)
     counts = counts.reindex(columns=RISK_ORDER, fill_value=0)
     total = counts.sum(axis=1)
     shares = counts.div(total, axis=0) * 100
@@ -270,8 +285,8 @@ def mobility_table(part, by):
 
 def load_by_school(part):
     """Одно наблюдение на школу для среднего школьного отношения."""
-    counts = part.groupby('school_num').size()
-    valid = part[part['school_num'].isin(counts[counts >= MIN_GROUP].index)]
+    counts = part.groupby('school_num').transform('size')
+    valid = part[counts >= MIN_GROUP]
     return valid.drop_duplicates('school_num').dropna(subset=['students_per_teacher'])
 
 

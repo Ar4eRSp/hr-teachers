@@ -52,14 +52,14 @@ def render(sel: Selection):
         f'Совпадение с образованием оценено у {cm.fmt(u["match_known"], 0)} сотрудников. '
         f'Категория указана по записи без проверки срока. '
         f'ПК/ДПО и часы ПК-ПП учитывают доступные выгрузки за {mt.training_period(sel.year)}.'))
-    history = sel.reference.mobility.unit if not sel.levels else sel.unit.iloc[:0]
-    table_data = mt.subject_table(sel.unit, history)
-    fact = f'перешли / ушли — факт за {sel.mobility.year} до отбора по исходу'
     if sel.levels:
-        table_data = table_data.drop(columns=['N исходов', 'Перешли / ушли'])
+        history = None
         fact = 'для группы риска исходов пока нет'
+    else:
+        history = sel.reference.mobility.unit
+        fact = f'перешли / ушли — факт за {sel.mobility.year} до отбора по исходу'
     table = cm.data_table(
-        table_data, 'Сотрудники по направлениям',
+        mt.subject_table(sel.unit, history), 'Сотрудники по направлениям',
         f'{sel.unit_name}, {sel.year} · сортировка по столбцам · '
         f'{fact} · группы меньше {mt.MIN_GROUP} человек скрыты',
         'subject-table')

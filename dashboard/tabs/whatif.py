@@ -87,7 +87,7 @@ def _estimate(row):
         html.Div([
             html.Div('Вероятность ухода', className='card-title'),
             html.Span(level + ' риск', className='wi-level',
-                      style={'background': ch.RISK_COLORS[mt.RISK_ORDER.index(level)],
+                      style={'background': ch.RISK_COLORS[level],
                              'color': 'white' if level == 'Высокий' else ch.INK}),
         ], className='wi-line'),
         html.Div([
@@ -98,7 +98,8 @@ def _estimate(row):
         html.Div(html.Div(style={'width': f'{leave}%'}), className='wi-strip'),
         html.Div('Уход означает отсутствие в следующем годовом срезе. '
                  'Присутствие включает переход в другую школу.', className='hint'),
-        html.Div('Средний риск начинается с 25%, высокий — с 50%.', className='hint'),
+        html.Div(f'Средний риск начинается с {mt.RISK_MID:.0%}, высокий — с {mt.RISK_HIGH:.0%}.',
+                 className='hint'),
     ], className='card wi-estimate')
 
 

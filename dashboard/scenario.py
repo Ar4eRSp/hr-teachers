@@ -51,24 +51,27 @@ class InvalidProfile(ValueError):
 
 
 def profile(settings):
+    """Проверяем поля одной формы и согласованность связанных ответов."""
     if settings.keys() != DEFAULTS.keys():
         raise InvalidProfile('Проверьте набор параметров профиля.')
     row = settings.copy()
-    unknown = row[PED] is None and row[OTHER] is None
+    # Как и в витрине, два стажа могут быть неизвестны только одновременно.
+    unknown_experience = row[PED] is None and row[OTHER] is None
     for key, value in row.items():
+        if unknown_experience and key in (PED, OTHER):
+            continue
         if key in LIMITS:
-            if unknown and key in (PED, OTHER):
-                continue
             low, high = LIMITS[key]
             if type(value) is not int or not low <= value <= high:
                 raise InvalidProfile(f'Укажите целое число от {low} до {high} для поля «{LABELS[key]}».')
         elif type(value) is not type(DEFAULTS[key]) or value not in OPTIONS.get(key, YES_NO):
             raise InvalidProfile(f'Выберите значение из списка для поля «{LABELS[key]}».')
 
-    if not unknown and row[PED] + row[OTHER] > row['age'] - 14:
-        raise InvalidProfile(f"Для этого возраста сумма стажей не должна превышать {row['age'] - 14} лет.")
+    max_experience = row['age'] - 14
+    if not unknown_experience and row[PED] + row[OTHER] > max_experience:
+        raise InvalidProfile(f'Для этого возраста сумма стажей не должна превышать {max_experience} лет.')
     for key in (PED, OTHER):
-        row[key] = float('nan') if unknown else float(row[key])
+        row[key] = float('nan') if unknown_experience else float(row[key])
 
     count = row['n_parallels']
     span = row['max_parallel'] - row['min_parallel'] + 1
@@ -89,13 +92,14 @@ def predict(predictor, settings):
     """В прогноз и SHAP передаётся одна и та же строка в порядке из метаданных."""
     row = profile(settings)
     meta = predictor.meta
-    if set(row) != set(meta['features']):
+    features = meta['features']
+    if set(row) != set(features):
         raise ValueError('Признаки профиля не соответствуют модели')
-    frame = pd.DataFrame([row], columns=meta['features'])
+    frame = pd.DataFrame([row], columns=features)
     frame['prob_remain'], frame['prob_leave'] = predictor.probabilities(frame)
     frame = mt.add_risk(frame)
     try:
-        values, _ = explanations.checked_shap(predictor.model, meta, frame)
+        values = explanations.checked_shap(predictor.model, meta, frame)
     except Exception:
         logging.getLogger(__name__).exception('Не удалось объяснить условный прогноз')
         values = None

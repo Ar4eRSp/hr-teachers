@@ -29,13 +29,17 @@ def render(sel: Selection):
     counts = sel.unit.groupby('district').agg(staff=('id', 'size'), schools=('school_num', 'nunique'))
     counts = counts[counts['staff'] >= mt.MIN_GROUP].reset_index()
     counts.columns = ['Округ', 'Сотрудники', 'Школы']
-    return [
-        cards,
-        cm.selected_groups(sel, 'district' if not sel.district else 'speciality', 'Доля отбора')
-        if sel.before is not None else cm.grid(
+    if sel.before is not None:
+        by = 'speciality' if sel.district else 'district'
+        comparison = cm.selected_groups(sel, by, 'Доля отбора')
+    else:
+        comparison = cm.grid(
             (7, cm.district_tiles(sel.df, sel.year, sel.district, actual_year)),
             (5, cm.graph(ch.fig_mobility_by_district(sel.df, actual_year), 224)),
-        ),
+        )
+    return [
+        cards,
+        comparison,
         cm.grid(
             (6, cm.graph(ch.fig_age_moscow(sel), 230)),
             (6, cm.graph(ch.fig_teachers_by_subject(sel, top_n=8), 230)),

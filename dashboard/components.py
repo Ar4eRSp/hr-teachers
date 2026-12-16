@@ -5,7 +5,7 @@ from dash import html, dcc, dash_table
 import charts as ch
 import metrics as mt
 
-TILE_COLORS = [ch.BLUE_PALE, '#a9bfdf', ch.ORANGE_LT, ch.RISK_COLORS[0]]
+TILE_COLORS = [ch.BLUE_PALE, '#a9bfdf', ch.ORANGE_LT, ch.RISK_COLORS['Высокий']]
 TILE_TEXT = [ch.INK, ch.INK, ch.INK, 'white']
 TILE_LEGEND = ['ниже на 1,5+ п.п.', 'немного ниже', 'выше среднего', 'выше на 2,5+ п.п.']
 
@@ -19,14 +19,17 @@ def fmt(v, digits=1, suffix='') -> str:
 
 def _legend(fig):
     """Легенда в HTML: Plotly переносит длинные русские подписи по одной в строку."""
-    items, seen = [], set()
-    for t in fig.data:
-        color = getattr(getattr(t, 'marker', None), 'color', None)
-        if not t.name or t.showlegend is False or not isinstance(color, str) or t.name in seen:
+    items = []
+    seen = set()
+    for trace in fig.data:
+        if not trace.name or trace.name in seen or trace.showlegend is False:
             continue
-        seen.add(t.name)
-        items.append(html.Span([html.Span(className='swatch', style={'background': color}),
-                                t.name], className='legend-item'))
+        marker = getattr(trace, 'marker', None)
+        if marker is None or not isinstance(marker.color, str):
+            continue
+        seen.add(trace.name)
+        swatch = html.Span(className='swatch', style={'background': marker.color})
+        items.append(html.Span([swatch, trace.name], className='legend-item'))
     return html.Div(items, className='legend') if items else None
 
 
@@ -75,7 +78,7 @@ def kpi(title, value, sub=None, accent=None, compare=None, benchmark=None):
     if compare:
         children.append(html.Div([html.Div([html.Span(label + ' '), html.B(value)])
                                   for label, value in compare], className='kpi-compare'))
-    return html.Div(children, className='card kpi' + (' kpi-wide' if compare else ''))
+    return html.Div(children, className='card kpi')
 
 
 def kpi_row(cards, cols=None, extra_class=''):
@@ -108,12 +111,12 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_yea
             className='tile' + (' tile-selected' if r.district == selected else ''),
             style={'background': TILE_COLORS[lvl], 'color': TILE_TEXT[lvl]},
             title=f'{r.district}: {fmt(r.value, 1, "%")} · N={r.n} ({fmt(r.delta, 1, " п.п.")} к Москве)'))
-    legend = html.Div(
-        [html.Div('Относительно Москвы', className='legend-title')] +
-        [html.Div([html.Span(className='swatch', style={'background': c}), t])
-         for c, t in zip(TILE_COLORS, TILE_LEGEND)] +
-        [html.Div('Выберите округ, чтобы применить фильтр на всех вкладках сводок.', className='hint')],
-        className='tile-legend')
+    entries = [html.Div('Относительно Москвы', className='legend-title')]
+    for color, label in zip(TILE_COLORS, TILE_LEGEND):
+        swatch = html.Span(className='swatch', style={'background': color})
+        entries.append(html.Div([swatch, label]))
+    entries.append(html.Div('Выберите округ, чтобы применить фильтр на всех вкладках сводок.', className='hint'))
+    legend = html.Div(entries, className='tile-legend')
     return html.Div([
         html.Div(name, className='card-title'),
         html.Div(f'Доля педагогов · среднее по Москве {fmt(city, 1, "%")}', className='card-sub'),
@@ -123,32 +126,37 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_yea
 
 def data_table(df: pd.DataFrame, title, subtitle, tid, empty='Нет групп от 5 человек для этих условий',
                highlight_own=False):
-    text_columns = [c for c in df if c in (df.columns[0], 'Округ')]
-    return html.Div([
-        html.Div(title, className='card-title'),
-        html.Div(subtitle, className='card-sub'),
-        dash_table.DataTable(
-            id=tid, data=df.to_dict('records'),
-            columns=[{'name': c, 'id': c, 'type': 'numeric',
-                      'format': {'locale': {'decimal': ','}, 'specifier': '', 'nully': '—'}}
-                     if pd.api.types.is_numeric_dtype(df[c]) else {'name': c, 'id': c, 'type': 'text'}
-                     for c in df.columns],
-            sort_action='native', page_size=12,
-            style_as_list_view=True,
-            style_table={'overflowX': 'auto'},
-            style_header={'fontWeight': 600, 'fontSize': 12, 'backgroundColor': 'transparent',
-                          'whiteSpace': 'normal', 'height': 'auto',
-                          'borderBottom': '1px solid var(--stroke)', 'color': ch.MUTED},
-            style_cell={'fontFamily': ch.FONT, 'fontSize': 13, 'padding': '6px 8px',
-                        'whiteSpace': 'normal', 'height': 'auto', 'color': ch.INK,
-                        'border': 'none', 'borderBottom': '1px solid var(--line)'},
-            style_cell_conditional=[{'if': {'column_id': c}, 'textAlign': 'left'} for c in text_columns],
-            style_data_conditional=[{
-                'if': {'filter_query': '{Школа №} contains "(моя)"'},
-                'backgroundColor': '#e8eef8', 'fontWeight': 600,
-            }] if highlight_own else [],
-        ) if len(df) else html.Div(empty, className='empty'),
-    ], className='card table-card')
+    header = [html.Div(title, className='card-title'), html.Div(subtitle, className='card-sub')]
+    if df.empty:
+        return html.Div([*header, html.Div(empty, className='empty')], className='card table-card')
+
+    columns = []
+    for name in df.columns:
+        column = {'name': name, 'id': name, 'type': 'text'}
+        if pd.api.types.is_numeric_dtype(df[name]):
+            column['type'] = 'numeric'
+            column['format'] = {'locale': {'decimal': ','}, 'specifier': '', 'nully': '—'}
+        columns.append(column)
+
+    left_aligned = [name for name in df if name in (df.columns[0], 'Округ')]
+    table = dash_table.DataTable(
+        id=tid, data=df.to_dict('records'), columns=columns,
+        sort_action='native', page_size=12,
+        style_as_list_view=True,
+        style_table={'overflowX': 'auto'},
+        style_header={'fontWeight': 600, 'fontSize': 12, 'backgroundColor': 'transparent',
+                      'whiteSpace': 'normal', 'height': 'auto',
+                      'borderBottom': '1px solid var(--stroke)', 'color': ch.MUTED},
+        style_cell={'fontFamily': ch.FONT, 'fontSize': 13, 'padding': '6px 8px',
+                    'whiteSpace': 'normal', 'height': 'auto', 'color': ch.INK,
+                    'border': 'none', 'borderBottom': '1px solid var(--line)'},
+        style_cell_conditional=[{'if': {'column_id': c}, 'textAlign': 'left'} for c in left_aligned],
+        style_data_conditional=[{
+            'if': {'filter_query': '{Школа №} contains "(моя)"'},
+            'backgroundColor': '#e8eef8', 'fontWeight': 600,
+        }] if highlight_own else [],
+    )
+    return html.Div([*header, table], className='card table-card')
 
 
 def empty_group(part, year):

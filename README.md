@@ -98,6 +98,14 @@ py -3.14 -m venv .venv
 - `parallels_mean`, `subjects_mean`, `class_pct`, `higher_pct`, `ped_pct`, `pk_n` и `retraining_n` дополняют школьную сводку показателями нагрузки, образования и обучения.
 - При отборе по исходу или риску добавляются `selected_outcomes`, `selected_risk`, `eligible_n` и `selected_pct`. Последнее поле равно 100 × `teachers` / `eligible_n` до округления. В CSV нет идентификаторов сотрудников и персональных вероятностей.
 
+## Как читать код дашборда
+
+1. При запуске [data.py](dashboard/data.py) читает витрину, модель и её описание. В `BinaryModel.probabilities` столбцы идут в порядке 18 признаков из `metadata.json`. Из результата `predict_proba` берём столбец класса 1 для ухода.
+2. [explanations.py](dashboard/explanations.py) один раз получает от CatBoost вклады для всего года прогноза. Последний столбец ответа содержит базовую оценку. Для глобальной важности берём среднее модулей вкладов каждого признака. Для группы `group_mean` выбирает строки по `id` после фильтрации и усредняет вклады со знаком.
+3. При изменении фильтра [app.py](dashboard/app.py) вызывает `_selection`. [filters.py](dashboard/filters.py) отбирает строки, а [Selection](dashboard/tabs/__init__.py) даёт вкладке срезы города, округа и школы. Поле `reference` сохраняет базу для расчёта доли до отбора по исходу или риску. Тот же отбор применяется при выгрузке CSV.
+4. [metrics.py](dashboard/metrics.py) считает показатели. Вкладки из [tabs](dashboard/tabs/) собирают экран из [графиков](dashboard/charts.py), [карточек и таблиц](dashboard/components.py).
+5. В What-if обработчик `update_scenario` связывает значения полей с именами признаков. [scenario.py](dashboard/scenario.py) проверяет их и собирает одну строку. Для неё используются те же `probabilities`, `risk_levels` и `checked_shap`, что и для данных витрины.
+
 ## Структура и воспроизведение
 
 | Путь | Назначение |
