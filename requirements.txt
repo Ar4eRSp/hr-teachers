@@ -13,6 +13,3 @@ matplotlib==3.11.2
 ipython==9.17.1
 ipykernel==7.4.0
 nbformat==5.11.1
-
-# Проверки
-pytest==9.1.1
