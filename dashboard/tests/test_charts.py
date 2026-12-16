@@ -123,9 +123,9 @@ def test_forecast_rankings_hide_small_groups_and_show_denominators():
                           'speciality': ['математики'] * 5 + ['химии'] * 4,
                           'prob_leave': [0.2] * 5 + [0.9] * 4})
     schools = ch.fig_risk_by_school(frame, 2024)
-    assert list(schools.data[0].y) == ['Школа № 1 · N=5']
+    assert list(schools.data[0].y) == ['Школа № 1, N=5']
     subjects = ch.fig_forecast_by_subject(frame, 2024)
-    assert list(subjects.data[0].y) == ['Математики · N=5']
+    assert list(subjects.data[0].y) == ['Математики, N=5']
     assert not ch.fig_risk_by_school(frame.iloc[:4], 2024).data
     assert not ch.fig_forecast_by_subject(frame.iloc[:4], 2024).data
 

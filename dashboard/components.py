@@ -110,7 +110,7 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_yea
             id={'type': 'district-tile', 'index': r.district}, n_clicks=0,
             className='tile' + (' tile-selected' if r.district == selected else ''),
             style={'background': TILE_COLORS[lvl], 'color': TILE_TEXT[lvl]},
-            title=f'{r.district}: {fmt(r.value, 1, "%")} · N={r.n} ({fmt(r.delta, 1, " п.п.")} к Москве)'))
+            title=f'{r.district}: {fmt(r.value, 1, "%")}, N={r.n} ({fmt(r.delta, 1, " п.п.")} к Москве)'))
     entries = [html.Div('Относительно Москвы', className='legend-title')]
     for color, label in zip(TILE_COLORS, TILE_LEGEND):
         swatch = html.Span(className='swatch', style={'background': color})
@@ -119,7 +119,7 @@ def district_tiles(df: pd.DataFrame, year: int, selected: str | None, actual_yea
     legend = html.Div(entries, className='tile-legend')
     return html.Div([
         html.Div(name, className='card-title'),
-        html.Div(f'Доля педагогов · среднее по Москве {fmt(city, 1, "%")}', className='card-sub'),
+        html.Div(f'Доля педагогов, среднее по Москве {fmt(city, 1, "%")}', className='card-sub'),
         html.Div([html.Div(tiles, className='tiles'), legend], className='tiles-wrap'),
     ], className='card district-card')
 
@@ -179,5 +179,5 @@ def selected_groups(sel, by, title):
         table = table[table[by] != 'не указано'].copy()
         table[by] = table[by].map(mt.subject_label)
     return data_table(table.rename(columns=names).round(2), title,
-                      f'{sel.unit_name} · {sel.year} · число и доля показаны при отборе от {mt.MIN_GROUP} сотрудников',
+                      f'{sel.unit_name}, {sel.year}. Число и доля показаны при отборе от {mt.MIN_GROUP} сотрудников',
                       'selected-' + by)

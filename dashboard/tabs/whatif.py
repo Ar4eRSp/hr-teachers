@@ -58,7 +58,7 @@ def render(year):
     return [html.Div([
         html.Div([
             html.Div([
-                html.Strong(f'Калькулятор риска ухода · {year} → {year + 1}'),
+                html.Strong(f'Калькулятор риска ухода, {year} → {year + 1}'),
                 html.Div('Условный профиль. Оценка обновляется при изменении параметров.',
                          className='hint'),
             ]),
@@ -127,6 +127,6 @@ def result(year, settings):
 
     table = frame.assign(forecast_year=year, profile='Условный профиль')
     csv = '\ufeff' + table.to_csv(index=False, sep=';')
-    download = html.A('Скачать прогноз · CSV', className='btn btn-primary',
+    download = html.A('Скачать прогноз в CSV', className='btn btn-primary',
                       href='data:text/csv;charset=utf-8,' + quote(csv), download=f'whatif_{year}.csv')
     return [_estimate(frame.iloc[0]), _explanation(values)], download

@@ -23,7 +23,7 @@ def render(sel: Selection):
     district = actual.comparison_district
     above, total = mt.schools_above_city(sel.df, year, district)
     prev_above, prev_total = mt.schools_above_city(sel.df, year - 1, district)
-    period = (f'Факт {year} → {year + 1} · {actual.unit_name} · '
+    period = (f'Факт {year} → {year + 1}, {actual.unit_name}, '
               f'{cm.fmt(unit["known_n"], 0)} известных исходов.')
     if year != sel.year:
         period += f' Исходы {sel.year} года неизвестны. Для отбора по статусу выберите {year} год.'
@@ -53,8 +53,8 @@ def render(sel: Selection):
         cm.graph(ch.fig_mobility_heatmap(actual), 276, gid='outflow-matrix'),
         cm.caption('Отток объединяет смену школы и отсутствие в следующем срезе. '
                    'Причина отсутствия неизвестна.'),
-        details(actual.district_rows, 'school_num', 'Школы · ' + (district or 'Москва'), year),
-        details(actual.unit, 'speciality', 'Направления · ' + actual.unit_name, year),
+        details(actual.district_rows, 'school_num', 'Школы, ' + (district or 'Москва'), year),
+        details(actual.unit, 'speciality', 'Направления, ' + actual.unit_name, year),
     ]
 
 
@@ -67,5 +67,5 @@ def details(part, by, title, year):
                                   'n': 'N исходов', 'stayed': 'Остались, %', 'left': 'Ушли, %',
                                   'moved': 'Перешли, %', 'outflow': 'Отток, %'})
     return cm.data_table(table.round(2), title,
-                         f'Факт {year} · группы от 5 человек · сортировка по любому столбцу',
+                         f'Факт {year}, группы от 5 человек, сортировка по любому столбцу',
                          'history-' + by)

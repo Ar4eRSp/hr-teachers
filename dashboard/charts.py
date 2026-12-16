@@ -118,7 +118,7 @@ def _short_labels(fig, labels):
     """Ограничиваем только подписи оси, сохраняя полные названия в подсказках."""
     ticks = []
     for label in labels:
-        name, sep, n = label.partition(' · N=')
+        name, sep, n = label.partition(', N=')
         ticks.append((name[:23] + '…' if len(name) > 25 else name) + sep + n)
     fig.update_yaxes(tickvals=labels, ticktext=ticks)
 
@@ -146,7 +146,7 @@ def _outflow_stack(df, year, district, top_n, title, subtitle, by='school_num'):
         outflow.loc['Москва'] = totals['moved'] + totals['left']
         city_share = None
     else:
-        labels = [f'Школа № {school} · N={counts.at[school, "n"]}' for school in shares.index]
+        labels = [f'Школа № {school}, N={counts.at[school, "n"]}' for school in shares.index]
         city_share = mt.pct(city['movement_type'].dropna().isin(MOVE_ORDER))
 
     series = [(MOVE_LABELS[mt.MOVED], shares['moved'], BLUE_MAIN),
@@ -165,14 +165,14 @@ def fig_schools_outflow(df, year: int, district: str | None, top_n: int = 10) ->
     where = 'округа' if district else 'Москвы'
     return _outflow_stack(df, year, district, top_n,
                           f'Школы {where} с наибольшим оттоком',
-                          f'{district or "Москва"} · перешли + ушли за {year}, % · '
-                          f'школы от {MIN_GROUP} педагогов · метка — среднее по Москве')
+                          f'{district or "Москва"} — перешли + ушли за {year}, %. '
+                          f'Школы от {MIN_GROUP} педагогов. Метка — среднее по Москве')
 
 
 def fig_mobility_by_district(df, year: int) -> go.Figure:
     return _outflow_stack(df, year, None, None,
                           f'Фактическая мобильность за {year} год',
-                          'Отток по округам · перешли + ушли, %', by='district')
+                          'Отток по округам — перешли + ушли, %', by='district')
 
 
 def _distribution(values, order):
@@ -191,8 +191,8 @@ def fig_age_moscow(df, year=None, district=None, school_num=None) -> go.Figure:
                            hovertemplate='%{x}: %{y:.1f}%<extra>' + where + '</extra>'))
     mean_age = f'{sel.unit_staff["age_mean"]:.1f}'.replace('.', ',')
     return _style(fig, 'Возрастная структура',
-                  f'{where} · доля педагогов, % · средний возраст {mean_age}'
-                  f' · медиана {sel.unit_staff["age_median"]:.0f}')
+                  f'{where}, доля педагогов, %. Средний возраст {mean_age}'
+                  f', медиана {sel.unit_staff["age_median"]:.0f}')
 
 
 def fig_teachers_by_subject(df, year=None, school_num=None, top_n=15, district=None) -> go.Figure:
@@ -238,7 +238,7 @@ def fig_gaps_vs_moscow(df, year=None, school_num=None, district=None) -> go.Figu
                            text=texts, textposition='outside', cliponaxis=False,
                            outsidetextfont=dict(color=INK),
                            hovertemplate='%{y}: %{text}<extra></extra>'))
-    fig = _style(fig, title, 'Разность, п.п. · знак не означает оценку качества',
+    fig = _style(fig, title, 'Разность, п.п. Знак не означает оценку качества',
                  horizontal=True)
     fig.update_layout(margin=dict(r=70))
     return fig
@@ -264,7 +264,7 @@ def _compare_distributions(sel, title, subtitle, column, order, bins=None):
         shares = _distribution(values, order)
         fig.add_trace(go.Bar(name=name, x=order, y=shares.round(1),
                              marker=dict(color=color, cornerradius=3),
-                             hovertemplate=name + ' · %{x}: %{value:.1f}%<extra></extra>'))
+                             hovertemplate=name + ', %{x}: %{value:.1f}%<extra></extra>'))
     fig.update_layout(barmode='group')
     return _style(fig, title, subtitle, legend=True)
 
@@ -299,7 +299,7 @@ def fig_qualification_categories(df, year=None, school_num=None, district=None) 
             orientation='h', marker=dict(color=col, cornerradius=2),
             text=[f'{v:.0f}' for v in vals], textposition='inside', textangle=0,
             insidetextfont=dict(color=INK if col == BLUE_PALE else 'white'),
-            hovertemplate='%{y} · ' + label + ': %{value:.1f}%<extra></extra>'))
+            hovertemplate='%{y}, ' + label + ': %{value:.1f}%<extra></extra>'))
     fig.update_layout(barmode='stack', uniformtext=dict(minsize=12, mode='hide'))
     return _style(fig, 'Квалификационные категории', 'Структура, % от педагогов',
                   legend=True, horizontal=True)
@@ -337,7 +337,7 @@ def fig_education_profdev(df, year=None, school_num=None, district=None) -> go.F
         city_values.append(round(city, 1) if pd.notna(city) else None)
         text = f'{value:.0f}' if pd.notna(value) else 'н/д'
         if sel.comparison_label and pd.notna(city):
-            text += f'  ·  Москва {city:.0f}'
+            text += f', Москва {city:.0f}'
         texts.append(text)
     if not any(value is not None for value in values):
         return _empty_fig(title)
@@ -353,8 +353,8 @@ def fig_education_profdev(df, year=None, school_num=None, district=None) -> go.F
                                              line=dict(width=2.5, color=INK)),
                                  hovertemplate='%{y}: %{x:.0f}<extra>Москва</extra>'))
     _right_labels(fig, labels, texts)
-    subtitle = ('Москва · доли в %, обучение в часах' if label == 'Москва'
-                else f'{label} и Москва (метка) · доли в %, обучение в часах')
+    subtitle = ('Москва. Доли в %, обучение в часах' if label == 'Москва'
+                else f'{label} и Москва (метка). Доли в %, обучение в часах')
     fig = _style(fig, title, subtitle, horizontal=True)
     fig.update_layout(margin=dict(r=112 if label != 'Москва' else 40))
     return fig
@@ -394,11 +394,11 @@ def fig_dynamics_years(df, district: str | None = None,
                                  texttemplate='%{value:.1f}%', textposition='inside', textangle=0,
                                  insidetextfont=dict(color=INK if col in (BLUE_LIGHT, ORANGE_LT) else 'white'),
                                  outsidetextfont=dict(color=INK),
-                                 hovertemplate=name + ' · ' + MOVE_LABELS[m] +
+                                 hovertemplate=name + '<br>' + MOVE_LABELS[m] +
                                                ': %{value:.1f}%<extra></extra>'))
     fig.update_layout(barmode='stack', uniformtext=dict(minsize=12, mode='hide'))
     fig.update_xaxes(type='category')
-    subtitle = f'{unit} и Москва (светлее), %' if unit else 'Доля педагогов, % · Москва'
+    subtitle = f'{unit} и Москва (светлее), %' if unit else 'Москва, доля педагогов, %'
     return _style(fig, 'Динамика по годам', subtitle, legend=True)
 
 
@@ -443,11 +443,11 @@ def fig_mobility_heatmap(df, year=None, school_num=None, district=None, top_n=8,
         z=z, x=AGE_ORDER, y=[subject_label(s) for s in subjects], text=text, texttemplate='%{text}',
         customdata=counts.where(visible).values, zmin=-0.5, zmax=k - 0.5, colorscale=scale, xgap=3, ygap=3,
         showscale=False, hoverongaps=False,
-        hovertemplate='%{y} · %{x}: %{text}<br>педагогов: %{customdata}<extra></extra>'))
+        hovertemplate='%{y}, %{x}: %{text}<br>педагогов: %{customdata}<extra></extra>'))
     for lbl, col in zip(HEAT_LABELS, HEAT_COLORS):   # легенда цветов
         fig.add_trace(go.Bar(x=[None], y=[None], name=lbl, marker=dict(color=col)))
-    fig = _style(fig, title, f'Доля перешедших и ушедших за {year}, % · '
-                             f'ячейки меньше {min_n} человек скрыты',
+    fig = _style(fig, title, f'Доля перешедших и ушедших за {year}, %. '
+                             f'Ячейки меньше {min_n} человек скрыты',
                  legend=True, horizontal=True)
     fig.update_xaxes(visible=True, side='top', showgrid=False, zeroline=False, ticks='')
     _short_labels(fig, fig.data[0].y)
@@ -460,7 +460,7 @@ NO_GROUPS = f'Нет групп от {MIN_GROUP} педагогов'
 
 def fig_risk_by_school(df, year=None, district=None, top_n=10) -> go.Figure:
     sel = _as_selection(df, year, district=district)
-    title = 'Риск по школам · ' + (sel.comparison_district or 'Москва')
+    title = 'Риск по школам, ' + (sel.comparison_district or 'Москва')
     if sel.district_rows.empty:
         return _empty_fig(title)
     return fig_risk_distribution(sel.district_rows, 'school_num', title, top_n)
@@ -473,10 +473,10 @@ def fig_risk_distribution(part, by, title, top_n=10):
         message = NO_GROUPS if mt.probabilities(part).notna().any() else NO_FORECAST
         return _empty_fig(title, message)
     prefix = 'Школа № ' if by == 'school_num' else ''
-    labels = [f'{prefix}{subject_label(str(key))} · N={n}' for key, n in shares['n'].items()]
+    labels = [f'{prefix}{subject_label(str(key))}, N={n}' for key, n in shares['n'].items()]
     series = [(name, shares[name], RISK_COLORS[name]) for name in RISK_ORDER]
     return _stacked_bars(labels, series, title,
-                         f'Справа — доля высокого риска · до {top_n} групп от {MIN_GROUP} человек с прогнозом',
+                         f'Справа — доля высокого риска. До {top_n} групп от {MIN_GROUP} человек с прогнозом',
                          right_values=shares['Высокий'])
 
 
@@ -488,12 +488,12 @@ def fig_forecast_by_subject(df, year=None, school_num=None, top_n=12) -> go.Figu
         if sel.unit.empty:
             return _empty_fig(title)
         return _empty_fig(title, NO_GROUPS if mt.probabilities(sel.unit).notna().any() else NO_FORECAST)
-    labels = [f'{subject_label(row.Index)} · N={row.n}' for row in groups.itertuples()]
+    labels = [f'{subject_label(row.Index)}, N={row.n}' for row in groups.itertuples()]
     leave = groups['leave'] * 100
     series = [('Останутся в системе', 100 - leave, BLUE_MAIN),
               ('Уйдут из системы', leave, ORANGE)]
     return _stacked_bars(labels, series, title,
-                         f'Справа — средний риск ухода · до {top_n} направлений от {MIN_GROUP} человек с прогнозом',
+                         f'Справа — средний риск ухода. До {top_n} направлений от {MIN_GROUP} человек с прогнозом',
                          right_values=leave)
 
 
@@ -528,7 +528,7 @@ def fig_shap_importance(shap_df: pd.DataFrame | None, top_n=8, scope='') -> go.F
                            marker=dict(color=BLUE_MAIN, cornerradius=3),
                            text=[f'{v:.3f}'.replace('.', ',') for v in top['mean_abs_shap']],
                            textposition='outside', cliponaxis=False, outsidetextfont=dict(color=INK),
-                           hovertemplate='%{y}<br>Среднее |SHAP| · %{text}'
+                           hovertemplate='%{y}<br>Среднее |SHAP| — %{text}'
                                          '<br>Длина показывает силу вклада без знака<extra></extra>'))
     fig.update_xaxes(range=[0, top['mean_abs_shap'].max() * 1.25])
     return _style(fig, title, f'{scope}Первые {len(top)} по среднему |SHAP|', horizontal=True)
@@ -553,7 +553,7 @@ def fig_risk_groups_table(groups_df: pd.DataFrame, empty_message=NO_FORECAST) ->
                    align=align, fill=dict(color=CARD_BG),
                    font=dict(family=FONT, size=12, color=INK), height=28)))
     return _style(fig, 'Группы педагогов с наибольшим риском',
-                  'Группы по направлениям · средние оценки')
+                  'Средние оценки по направлениям')
 
 
 def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='', *, profile=False) -> go.Figure:
@@ -572,8 +572,8 @@ def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='', *, profile=F
         # Малый ненулевой вклад не должен выглядеть как ноль после округления.
         label = f'{value:+.3f}' if abs(value) >= 0.001 else f'{value:+.2g}'
         labels.append(label.replace('.', ','))
-    subtitle = ('SHAP · вклад в логарифм шансов ухода' if profile
-                else f'{scope}Среднее SHAP со знаком · до 4 в каждую сторону')
+    subtitle = ('SHAP — вклад в логарифм шансов ухода' if profile
+                else f'{scope}Среднее SHAP со знаком, до 4 в каждую сторону')
     measure = 'SHAP' if profile else 'Среднее SHAP'
     fig = go.Figure(go.Bar(
         y=top['factor'].replace(FEATURE_LABELS), x=top['contribution'], orientation='h',
@@ -581,7 +581,7 @@ def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='', *, profile=F
         text=labels, textposition='outside',
         cliponaxis=False, outsidetextfont=dict(color=INK),
         customdata=hints,
-        hovertemplate='%{y}<br>' + measure + ' · %{text}<br>%{customdata}<extra></extra>'))
+        hovertemplate='%{y}<br>' + measure + ' — %{text}<br>%{customdata}<extra></extra>'))
     limit = top['contribution'].abs().max() * 1.65
     fig.update_xaxes(range=[-limit, limit])
     fig.add_vline(x=0, line_width=1, line_color=INK)
@@ -595,7 +595,7 @@ def fig_district_load(part):
     if groups.empty:
         return _empty_fig(title, 'Нет школ с известной нагрузкой и группой от 5 человек')
     groups = groups.sort_values('mean', ascending=False)
-    labels = [f'{r.Index} · школ {r.size}' for r in groups.itertuples()]
+    labels = [f'{r.Index}, школ {r.size}' for r in groups.itertuples()]
     fig = go.Figure(go.Bar(y=labels, x=groups['mean'].round(1), orientation='h',
                            marker_color=BLUE_LIGHT, texttemplate='%{x:.1f}', textposition='outside',
                            cliponaxis=False))
