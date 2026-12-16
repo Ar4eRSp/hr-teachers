@@ -12,7 +12,7 @@ TABS = {
     'staff': ('Кадровый состав', staff),
     'mobility': ('Мобильность', mobility),
     'forecast': ('Прогноз', forecast),
-    'whatif': ('What-if', whatif),
+    'whatif': ('Анализ сценария', whatif),
 }
 ROLE_TABS = {
     'city': tuple(TABS),
@@ -27,7 +27,7 @@ EXTRA_INPUTS = [Input(fid, 'value') for fid in flt.EXTRA_IDS]
 DEFAULT_SCHOOL = int(DF[DF['year'] == YEARS[-1]]['school_num'].value_counts().index[0])
 SCHOOL_DISTRICT = SCHOOL_INFO.set_index('school_num')['district'].to_dict()
 
-app = Dash(__name__, title='СППР · Кадровая динамика', suppress_callback_exceptions=True)
+app = Dash(__name__, title='СППР Кадровая динамика', suppress_callback_exceptions=True)
 
 
 def role_tabs(role):
@@ -40,10 +40,9 @@ def role_tabs(role):
 
 app.layout = html.Div([
     html.Header([
-        html.Div('СППР · Кадровая динамика', className='brand'),
+        html.Div('СППР Кадровая динамика', className='brand'),
         dcc.Tabs(id='tabs', value='overview', children=role_tabs('city')),
         html.Div([
-            html.Span('демо', className='tag', title='Роль выбирается вручную, без авторизации'),
             html.Span('Роль'),
             dcc.Dropdown(id='f-role', value='city', clearable=False, searchable=False,
                          options=[{'label': v, 'value': k} for k, v in flt.ROLES.items()]),

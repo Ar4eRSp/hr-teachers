@@ -61,5 +61,5 @@ def explain_forecast(model, meta, frame):
     values.index = frame['id']
     importance = values.abs().mean()
     years = ' и '.join(map(str, meta['training_years']))
-    version = f"CatBoost · версия {model.get_metadata()['model_guid'][:8]} · обучение за {years}"
+    version = f"CatBoost, версия {model.get_metadata()['model_guid'][:8]}, обучение за {years}"
     return Explanations(meta['forecast_year'], version, values, importance)

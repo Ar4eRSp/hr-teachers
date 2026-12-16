@@ -14,8 +14,8 @@ def _explanations(sel, n):
 
     importance = shap.importance.rename_axis('feature').reset_index(name='mean_abs_shap')
     signed = means.rename_axis('factor').reset_index(name='contribution')
-    all_rows = f'Весь срез {shap.year} без фильтров · {cm.fmt(len(shap.contributions), 0)} чел. · '
-    group = f'{sel.unit_name} · {cm.fmt(n, 0)} чел. после отбора · '
+    all_rows = f'Весь срез {shap.year} без фильтров, {cm.fmt(len(shap.contributions), 0)} чел. '
+    group = f'{sel.unit_name}, {cm.fmt(n, 0)} чел. после отбора. '
     return [
         cm.grid(
             (6, cm.graph(ch.fig_shap_importance(importance, scope=all_rows), 242, gid='shap-global')),
@@ -41,7 +41,7 @@ def render(sel: Selection):
 
     high = mt.risk_kpis(sel.reference.unit) if sel.levels else risk
     head = [
-        cm.caption(f'Прогноз {sel.year} → {sel.year + 1} · Уход — отсутствие в следующем срезе. '
+        cm.caption(f'Прогноз {sel.year} → {sel.year + 1}. Уход — отсутствие в следующем срезе. '
                    'Присутствие включает смену школы. Ожидаемые числа — суммы вероятностей. '
                    f'Риск ниже {mt.RISK_MID:.0%} — низкий, от {mt.RISK_MID:.0%} до {mt.RISK_HIGH:.0%} '
                    f'— средний, от {mt.RISK_HIGH:.0%} — высокий.'),
@@ -82,5 +82,5 @@ def render(sel: Selection):
         ranked['leave'] = (100 * ranked['leave']).round(1)
         ranked.columns = ['Направление', 'Возраст', 'С прогнозом', 'Средний риск, %']
         result.append(cm.data_table(ranked, 'Группы с наибольшим средним риском ухода',
-                                    'До 12 сочетаний направления и возраста · от 5 прогнозов', 'risk-age'))
+                                    'До 12 сочетаний направления и возраста, от 5 прогнозов', 'risk-age'))
     return result

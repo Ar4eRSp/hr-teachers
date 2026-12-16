@@ -45,8 +45,8 @@ def comparison_table(sel):
     small = table['mobility_teachers'].between(1, mt.MIN_GROUP - 1)
     table['mobility_teachers'] = table['mobility_teachers'].astype(str).mask(small, 'Скрыто')
     table.loc[table['mobility_teachers'] == '0', 'mobility_teachers'] = 'Нет данных'
-    hint = (f'Состав {sel.year} · {len(table)} школ с группами от {mt.MIN_GROUP} человек · '
-            f'исходы {sel.mobility.year} по всей базе до отбора по статусу. '
+    hint = (f'Состав {sel.year}, {len(table)} школ с группами от {mt.MIN_GROUP} человек. '
+            f'Исходы {sel.mobility.year} по всей базе до отбора по статусу. '
             'Прочерк в доле означает отсутствие истории или малую группу.')
     return cm.data_table(table[list(labels)].rename(columns=labels), title, hint, 'schools-table',
                          highlight_own=sel.role == 'teacher')
@@ -60,10 +60,10 @@ def load_cards(part, city=None):
                                ('Параллелей на сотрудника', 'parallels', ''),
                                ('Предметов на сотрудника', 'subjects', ''),
                                ('Классное руководство', 'class_pct', '%')]:
-        sub = 'Город · ' + cm.fmt(ref.get(key), 1, suffix) if ref else None
+        sub = 'Город — ' + cm.fmt(ref.get(key), 1, suffix) if ref else None
         if key == 'students':
             source = ref if ref else own
-            sub = (sub + ' · ' if sub else '') + f'школ с данными {source["schools"]}'
+            sub = (sub + ', ' if sub else '') + f'школ с данными {source["schools"]}'
         cards.append(cm.kpi(title, cm.fmt(own.get(key), 1, suffix), sub,
                             benchmark=(own.get(key), ref.get(key)) if ref else None))
     return cm.kpi_row(cards)
@@ -96,7 +96,7 @@ def render(sel, tab):
     load.children.append(hint)
     return [
         cards,
-        cm.caption(f'Моя школа № {sel.school} · {sel.year}. Полоса показывает значение школы, '
+        cm.caption(f'Моя школа № {sel.school}, {sel.year}. Полоса показывает значение школы, '
                    'метка — среднее по городу. В таблицу и CSV входят выбранные округа и своя школа.'),
         cm.grid((8, comparison_table(sel)), (4, load)),
     ]

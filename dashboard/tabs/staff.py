@@ -54,14 +54,14 @@ def render(sel: Selection):
         f'ПК/ДПО и часы ПК-ПП учитывают доступные выгрузки за {mt.training_period(sel.year)}.'))
     if sel.levels:
         history = None
-        fact = 'для группы риска исходов пока нет'
+        fact = 'Для группы риска исходов пока нет'
     else:
         history = sel.reference.mobility.unit
-        fact = f'перешли / ушли — факт за {sel.mobility.year} до отбора по исходу'
+        fact = f'Перешли / ушли — факт за {sel.mobility.year} до отбора по исходу'
     table = cm.data_table(
         mt.subject_table(sel.unit, history), 'Сотрудники по направлениям',
-        f'{sel.unit_name}, {sel.year} · сортировка по столбцам · '
-        f'{fact} · группы меньше {mt.MIN_GROUP} человек скрыты',
+        f'{sel.unit_name}, {sel.year}. Сортировка по столбцам. '
+        f'{fact}. Группы меньше {mt.MIN_GROUP} человек скрыты',
         'subject-table')
     cards = _compare_kpis(sel)
     if sel.comparison_label:
@@ -88,7 +88,7 @@ def render(sel: Selection):
             (4, cm.graph(ch.fig_education_profdev(sel), 245)),
         ),
         cm.explanation(f'Направление известно у {cm.fmt(u["direction_known"], 0)} из '
-                       f'{cm.fmt(len(sel.unit), 0)} · Полнота данных и период обучения', *hint),
+                       f'{cm.fmt(len(sel.unit), 0)}. Полнота данных и период обучения', *hint),
         table,
         cm.grid(
             (4, cm.graph(ch.fig_experience_vs_moscow(sel), 240)),

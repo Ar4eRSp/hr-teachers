@@ -119,9 +119,9 @@ def school_options(district: str | None, year=None) -> list[dict]:
     for school in schools.itertuples():
         label = f'Школа № {school.school_num}'
         if pd.isna(school.school_staff_complete):
-            label += ' · нет данных'
+            label += ' (нет данных)'
         elif not school.school_staff_complete:
-            label += ' · неполные данные'
+            label += ' (неполные данные)'
         options.append({'label': label, 'value': int(school.school_num)})
     return options
 
@@ -269,6 +269,6 @@ def active_labels(values):
             label = 'М' if value else 'Ж'
         else:
             label = {0: 'нет', 1: 'да', 'unknown': 'н/д'}[value]
-        labels.append(f'{LABELS[fid]} · {label}')
+        labels.append(f'{LABELS[fid]} — {label}')
     labels.append('Условно полные + выбранная школа' if values.get('f-staff') else 'Все выгрузки')
     return labels
