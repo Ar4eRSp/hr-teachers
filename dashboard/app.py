@@ -3,6 +3,7 @@ from dash import Dash, html, dcc, Input, Output, State, ALL, ctx, no_update
 import components as cm
 import filters as flt
 import metrics as mt
+import scenario
 from data import DF, DISTRICTS, SCHOOL_INFO, YEARS
 from tabs import Selection, overview, staff, mobility, forecast, whatif, schools
 
@@ -160,24 +161,46 @@ def _selection(year, district, school, role, extra_values) -> Selection:
     Input('f-school', 'value'), Input('f-role', 'value'), *EXTRA_INPUTS,
 )
 def render(tab, year, district, school, role, *extra):
-    sel = _selection(year, district, school, role, extra)
     if tab not in ROLE_TABS[role]:
         tab = ROLE_TABS[role][0]
+    if tab == 'whatif':
+        return whatif.render(year)
+    sel = _selection(year, district, school, role, extra)
     part = sel.mobility.unit if tab == 'mobility' else sel.unit
     if tab in ('schools', 'load'):
         part = sel.scope
     if tab == 'mobility' and sel.levels:
         return [cm.note('У группы прогнозного риска нет известного исхода за этот год. '
                         'Снимите отбор по риску для просмотра общей истории.')]
-    if tab != 'whatif' and len(part) < mt.MIN_GROUP:
+    if len(part) < mt.MIN_GROUP:
         period = sel.mobility.year if tab == 'mobility' else year
         return [cm.empty_group(part, period)]
     head = []
-    if sel.before is not None and tab != 'whatif':
+    if sel.before is not None:
         head.append(cm.selection_note(part, sel.reference.scope))
     if tab in ('schools', 'load'):
         return head + schools.render(sel, tab)
     return head + TABS[tab][1].render(sel)
+
+
+@app.callback(
+    [Output('wi-' + key, 'value') for key in scenario.DEFAULTS],
+    Input('wi-reset', 'n_clicks'), prevent_initial_call=True,
+)
+def reset_scenario(_):
+    return list(scenario.DEFAULTS.values())
+
+
+@app.callback(
+    Output('wi-result', 'children'), Output('wi-save', 'children'),
+    *[Input('wi-' + key, 'value') for key in scenario.DEFAULTS],
+    State('f-role', 'value'), State('f-year', 'value'),
+)
+def update_scenario(*args):
+    *values, role, year = args
+    if 'whatif' not in ROLE_TABS.get(role, ()):
+        return [], None
+    return whatif.result(year, dict(zip(scenario.DEFAULTS, values, strict=True)))
 
 
 # Сброс, счётчик фильтров, выгрузка

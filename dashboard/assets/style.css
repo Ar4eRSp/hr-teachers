@@ -171,3 +171,48 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--f
 .content:has(> .note:only-child) { position: sticky; top: 0; }
 .segmented label { justify-content: center; }
 .card .legend { position: relative; z-index: 1; }
+
+/* What-if работает с одним условным профилем, независимо от фильтров сводок. */
+.app:has(.whatif) :is(.filter-bar, .sidebar) { display: none; }
+.wi-bar, .wi-line, .wi-field { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.wi-bar {
+  flex-wrap: wrap; margin: -20px -24px 16px; padding: 12px 24px;
+  background: white; border-bottom: 1px solid var(--line);
+}
+.wi-bar strong { font-size: 16px; color: var(--navy); }
+.wi-bar .btn { display: block; text-decoration: none; }
+#wi-save:empty { display: none; }
+#wi-save[data-dash-is-loading="true"] { pointer-events: none; opacity: .45; }
+.wi-body, .wi-form, .wi-output, #wi-result { display: grid; gap: 14px; min-width: 0; }
+.wi-body { grid-template-columns: minmax(0, 1.8fr) minmax(412px, 1fr); align-items: start; }
+.wi-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wi-group { display: flex; flex-direction: column; gap: 10px; }
+.wi-group .card-title { color: var(--navy); border-bottom: 1px solid var(--line); padding-bottom: 9px; }
+.wi-field { font-size: 13px; }
+.wi-field > label { flex: 1; }
+.wi-field > div { flex: 1.45; min-width: 0; }
+.wi-field > .segmented { flex: 0 0 122px; background: white; }
+#wi-sex.segmented { flex-basis: 184px; }
+.wi-field .segmented input { display: block; position: absolute; opacity: 0; width: 1px; }
+.wi-field .segmented label { cursor: pointer; }
+.wi-field .segmented:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+.whatif :is(.hint, .card-sub) { color: #586573; line-height: 1.45; margin-top: 3px; }
+.wi-group .hint { margin-top: auto; }
+.wi-output { position: sticky; top: 12px; }
+.wi-output .note { line-height: 1.5; }
+.wi-level { font-size: 13px; font-weight: 600; border-radius: 14px; padding: 4px 11px; }
+.wi-probabilities { margin: 14px 0 6px; font-size: 13px; }
+.wi-probabilities strong { font-size: 30px; font-variant-numeric: tabular-nums; color: var(--orange); }
+.wi-probabilities > div:last-child { text-align: right; }
+.wi-probabilities > div:last-child strong { color: var(--blue); }
+.wi-strip { margin-bottom: 12px; height: 10px; border-radius: 4px; overflow: hidden; background: var(--blue); }
+.wi-strip > div { height: 100%; background: var(--orange); }
+@media (max-width: 1150px) {
+  .wi-body { grid-template-columns: minmax(0, 1fr) minmax(380px, 1fr); }
+  .wi-form { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 780px) {
+  .wi-body { grid-template-columns: minmax(0, 1fr); }
+  .wi-bar .bar-actions { flex-wrap: wrap; margin-left: 0; }
+  .wi-output { position: static; }
+}

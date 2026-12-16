@@ -1,4 +1,5 @@
-"""Загрузка готовой витрины и применение сохранённой модели без подготовки признаков."""
+"""Загрузка витрины и общей бинарной модели для сводок и условного профиля."""
+from dataclasses import dataclass
 from pathlib import Path
 import json
 import logging
@@ -41,13 +42,32 @@ def _validate_model(model, meta):
         raise ValueError('Категориальные признаки не совпадают с моделью')
 
 
-def _load_forecast(df, model_dir, *, explain):
+@dataclass(frozen=True)
+class BinaryModel:
+    model: object
+    meta: dict
+
+    def probabilities(self, frame):
+        """Вероятности присутствия и ухода в этом порядке, независимо от порядка классов."""
+        X = frame[self.meta['features']]
+        if X[self.meta['categorical_features']].isna().any().any():
+            raise ValueError('Пропуск в категориальном признаке')
+        proba = np.asarray(self.model.predict_proba(X), dtype=float)
+        if (proba.shape != (len(X), 2) or not np.isfinite(proba).all()
+                or (proba < 0).any() or (proba > 1).any()
+                or not np.allclose(proba.sum(axis=1), 1, atol=1e-7)):
+            raise ValueError('Некорректные вероятности модели')
+        leave = self.meta['classes'].index(self.meta['positive_class'])
+        return proba[:, 1 - leave], proba[:, leave]
+
+
+def _prepare_forecast(df, model_dir, *, explain):
     """При любой ошибке модели оставляем аналитику доступной без прогноза."""
     result = df.assign(prob_leave=np.nan)
     model_path = Path(model_dir) / 'catboost_churn.cbm'
     metadata_path = Path(model_dir) / 'metadata.json'
     if not model_path.is_file() or not metadata_path.is_file():
-        return result, 'Прогноз недоступен: не найден файл модели или её описания.', None
+        return result, 'Прогноз недоступен: не найден файл модели или её описания.', None, None
     try:
         from catboost import CatBoostClassifier
 
@@ -58,21 +78,15 @@ def _load_forecast(df, model_dir, *, explain):
             raise ValueError('Нужен уникальный ключ id, year')
         mask = df['year'].eq(meta['forecast_year'])
         if not mask.any():
-            return result, 'Прогноз недоступен: в витрине нет года применения модели.', None
+            return result, 'Прогноз недоступен: в витрине нет года применения модели.', None, None
         if 'target' in df and df.loc[mask, 'target'].notna().any():
             raise ValueError('Для года применения уже известны исходы')
-        X = df.loc[mask, meta['features']]
-        if X[meta['categorical_features']].isna().any().any():
-            raise ValueError('Нужно исправить категориальные пропуски в исходной витрине')
-        proba = np.asarray(model.predict_proba(X), dtype=float)
-        if (proba.shape != (len(X), 2) or not np.isfinite(proba).all()
-                or (proba < 0).any() or (proba > 1).any()
-                or not np.allclose(proba.sum(axis=1), 1, atol=1e-7)):
-            raise ValueError('Некорректные вероятности модели')
-        result.loc[mask, 'prob_leave'] = proba[:, meta['classes'].index(meta['positive_class'])]
+        predictor = BinaryModel(model, meta)
+        _, leave = predictor.probabilities(df.loc[mask])
+        result.loc[mask, 'prob_leave'] = leave
     except Exception:
         logging.getLogger(__name__).exception('Не удалось загрузить или применить бинарную модель')
-        return result, 'Прогноз недоступен: модель не удалось применить к текущим данным.', None
+        return result, 'Прогноз недоступен: модель не удалось применить к текущим данным.', None, None
 
     explanations = None
     if explain:
@@ -80,7 +94,13 @@ def _load_forecast(df, model_dir, *, explain):
             explanations = explain_forecast(model, meta, result.loc[mask])
         except Exception:
             logging.getLogger(__name__).exception('Не удалось объяснить прогноз с помощью SHAP')
-    return result, None, explanations
+    return result, None, explanations, predictor
+
+
+def _load_forecast(df, model_dir, *, explain):
+    """Независимая сверка файлов без замены модели запущенного приложения."""
+    result, status, explanations, _ = _prepare_forecast(df, model_dir, explain=explain)
+    return result, status, explanations
 
 
 def load_predictions(df, model_dir=MODEL_DIR):
@@ -89,7 +109,7 @@ def load_predictions(df, model_dir=MODEL_DIR):
     return result, status
 
 
-DF, MODEL_STATUS, SHAP = _load_forecast(load_data(), MODEL_DIR, explain=True)
+DF, MODEL_STATUS, SHAP, PREDICTOR = _prepare_forecast(load_data(), MODEL_DIR, explain=True)
 YEARS = sorted(int(y) for y in DF['year'].unique())
 SCHOOL_INFO = (DF[['school_num', 'district', 'school_staff_complete']]
                .drop_duplicates('school_num').sort_values('school_num'))

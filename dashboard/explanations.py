@@ -1,4 +1,4 @@
-"""SHAP для бинарного CatBoost. В интерфейс передаются только агрегаты."""
+"""SHAP для бинарного CatBoost. Для сотрудников в интерфейс передаются только агрегаты."""
 from dataclasses import dataclass
 
 import numpy as np
@@ -8,7 +8,7 @@ import metrics as mt
 
 
 def shap_values(model, meta, frame):
-    """Вклады и база в логарифме шансов ухода для готовых строк, включая будущие сценарии."""
+    """Вклады и база в логарифме шансов ухода для готовых строк или сценариев."""
     from catboost import Pool
 
     features = meta['features']
@@ -43,12 +43,18 @@ class Explanations:
         return self.contributions.iloc[positions].mean()
 
 
-def explain_forecast(model, meta, frame):
-    """Один раз для всех прогнозов года, до применения фильтров Dash."""
+def checked_shap(model, meta, frame):
+    """Проверка соответствия SHAP и вероятности класса ухода без привязки к сотрудникам."""
     values, base = shap_values(model, meta, frame)
     log_odds = base + values.sum(axis=1).to_numpy()
     if not np.allclose(1 / (1 + np.exp(-log_odds)), frame['prob_leave'], rtol=0, atol=1e-10):
         raise ValueError('SHAP не соответствует вероятностям ухода')
+    return values, base
+
+
+def explain_forecast(model, meta, frame):
+    """Один раз для всех прогнозов года, до применения фильтров Dash."""
+    values, _ = checked_shap(model, meta, frame)
     values.index = pd.Index(frame['id'])
     years = ' и '.join(map(str, meta['training_years']))
     version = f"CatBoost · версия {model.get_metadata()['model_guid'][:8]} · обучение за {years}"

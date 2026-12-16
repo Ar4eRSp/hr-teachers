@@ -529,17 +529,20 @@ def fig_risk_groups_table(groups_df: pd.DataFrame, empty_message=NO_FORECAST) ->
                   'Группы по направлениям · средние оценки')
 
 
-def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='') -> go.Figure:
-    title = 'Как признаки меняют оценку риска ухода в группе'
+def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='', *, profile=False) -> go.Figure:
+    title = 'Что повлияло на оценку модели' if profile else 'Как признаки меняют оценку риска ухода в группе'
     if contrib_df is None or contrib_df.empty:
-        return _empty_fig(title, 'Объяснение SHAP для группы недоступно')
+        return _empty_fig(title, 'Объяснение SHAP недоступно' if profile else 'Объяснение SHAP для группы недоступно')
     pos = contrib_df[contrib_df['contribution'] > 0].nlargest(4, 'contribution')
     neg = contrib_df[contrib_df['contribution'] < 0].nsmallest(4, 'contribution')
     d = pd.concat([pos, neg])
     if d.empty:
-        return _empty_fig(title, 'Средние вклады всех признаков равны нулю')
+        return _empty_fig(title, 'Все вклады равны нулю' if profile else 'Средние вклады всех признаков равны нулю')
     colors = [ORANGE if c > 0 else BLUE_MAIN for c in d['contribution']]
     labels = [f'{c:+.3f}' if abs(c) >= 0.001 else f'{c:+.2g}' for c in d['contribution']]
+    subtitle = ('SHAP · вклад в логарифм шансов ухода' if profile
+                else f'{scope}Среднее SHAP со знаком · до 4 в каждую сторону')
+    measure = 'SHAP' if profile else 'Среднее SHAP'
     fig = go.Figure(go.Bar(
         y=d['factor'].replace(FEATURE_LABELS), x=d['contribution'], orientation='h',
         marker=dict(color=colors, cornerradius=3),
@@ -547,11 +550,11 @@ def fig_shap_explanation(contrib_df: pd.DataFrame | None, scope='') -> go.Figure
         cliponaxis=False, outsidetextfont=dict(color=INK),
         customdata=['Повышает оценку риска' if c > 0 else 'Снижает оценку риска'
                     for c in d['contribution']],
-        hovertemplate='%{y}<br>Среднее SHAP · %{text}<br>%{customdata}<extra></extra>'))
+        hovertemplate='%{y}<br>' + measure + ' · %{text}<br>%{customdata}<extra></extra>'))
     limit = d['contribution'].abs().max() * 1.65
     fig.update_xaxes(range=[-limit, limit])
     fig.add_vline(x=0, line_width=1, line_color=INK)
-    return _style(fig, title, f'{scope}Среднее SHAP со знаком · до 4 в каждую сторону', horizontal=True)
+    return _style(fig, title, subtitle, horizontal=True)
 
 
 def fig_district_load(part):
